@@ -413,6 +413,9 @@
       "isp_maximum_latency": {
         "name": "Maximum WAN latency"
       },
+      "isp_wan_packet_loss": {
+        "name": "WAN packet loss"
+      },
       "isp_download": {
         "name": "WAN download capacity"
       },
