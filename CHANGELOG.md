@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2026.11.3-cmcore.2] - 2026-12-02
+
+### Fixed
+
+- cmcore (backlog 2508): an update entity for a switch, access point or other Network device now reads on when an update waits. It reported the latest version as `<installed>+update`, which Home Assistant does not read as newer than `<installed>`, so no Network device update was ever shown as available. The device coordinator now merges the legacy `upgradable` and `upgrade_to_firmware` fields it already fetches, so the latest version is the real target; where no target is known the latest version is `update-available` and the entity still reads on.
+
+### Added
+
+- cmcore (backlog 2508): update entities from Site Manager for the whole account, registered on one Remote entry: each console's operating system (**Console firmware**), each installed application (**Network application**, **Protect application**) and each Protect device (**Firmware**: cameras, doorbells, chimes, viewports, sensors, lights). They carry `release_channel`, `early_access` and the console's or application's update schedule (`schedule_frequency`, `schedule_day`, `schedule_hour`). A Remote entry also reads Site Manager's `firmwareStatus` for its own Network devices.
+
 ## [2026.11.3-cmcore.1] - 2026-11-19
 
 ### Changed
