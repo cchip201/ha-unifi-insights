@@ -7,7 +7,7 @@
       "isp_maximum_latency": {
         "default": "mdi:timer-alert-outline"
       },
-      "isp_packet_loss": {
+      "isp_wan_packet_loss": {
         "default": "mdi:chart-line"
       },
       "isp_download": {

@@ -1505,3 +1505,40 @@ def test_console_access_denied_translation_parity() -> None:
     message = strings["config"]["error"]["console_access_denied"]
     assert message
     assert english["config"]["error"]["console_access_denied"] == message
+
+
+def test_wan_and_isp_packet_loss_sensors_keep_their_own_labels() -> None:
+    """The Site Manager WAN sensor reads "WAN packet loss", the per-site ISP metric "ISP packet loss".
+
+    Both descriptions use the unique key ``isp_packet_loss``; they once shared one translation key too, so the
+    later label overwrote the earlier and the WAN sensor was renamed "ISP packet loss" (backlog 2510.3, cmcore).
+    """
+    from custom_components.unifi_insights.sensor import SITE_MANAGER_ISP_SENSORS
+
+    wan = {d.key: d for d in SITE_MANAGER_ISP_SENSORS}["isp_packet_loss"]
+    isp = {d.key: d for d in SITE_ISP_METRIC_SENSOR_TYPES}["isp_packet_loss"]
+    assert wan.translation_key != isp.translation_key
+    for path in (_STRINGS_JSON, _EN_JSON):
+        sensors = json.loads(path.read_text())["entity"]["sensor"]
+        assert sensors[wan.translation_key]["name"] == "WAN packet loss"
+        assert sensors[isp.translation_key]["name"] == "ISP packet loss"
+    icons = json.loads(_ICONS_JSON.read_text())["entity"]["sensor"]
+    assert wan.translation_key in icons
+    assert isp.translation_key in icons
+
+
+@pytest.mark.parametrize("path", [_STRINGS_JSON, _EN_JSON, _ICONS_JSON])
+def test_json_files_have_no_duplicate_keys(path: Path) -> None:
+    """A duplicate key parses without error and silently keeps the last value (the 2510 label bug)."""
+    duplicates: list[str] = []
+
+    def reject(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        seen: set[str] = set()
+        for key, _ in pairs:
+            if key in seen:
+                duplicates.append(key)
+            seen.add(key)
+        return dict(pairs)
+
+    json.loads(path.read_text(), object_pairs_hook=reject)
+    assert duplicates == []

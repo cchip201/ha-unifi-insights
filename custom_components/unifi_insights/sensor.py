@@ -1410,7 +1410,10 @@ SITE_MANAGER_ISP_SENSORS = (
     ),
     UnifiSiteManagerIspSensorEntityDescription(
         key="isp_packet_loss",
-        translation_key="isp_packet_loss",
+        # cmcore (backlog 2510.3): the WAN sensor and the per-site ISP metric sensor below share the
+        # unique key isp_packet_loss, and used to share one translation key, so the second label
+        # ("ISP packet loss") won for both. A key of its own gives the WAN sensor back "WAN packet loss".
+        translation_key="isp_wan_packet_loss",
         source="packetLoss",
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
