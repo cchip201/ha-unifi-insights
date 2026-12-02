@@ -25,6 +25,7 @@ What it adds over upstream:
 - **InnerSpace**: an InnerSpace device of an entry that has no InnerSpace can be deleted.
 - **Internet provider sensors** on the site's gateway device: average and maximum latency, packet loss, provider name and AS number, read from Site Manager.
 - **Device identity**: a network device registered under its MAC address is re-keyed to the id the API reports now; entity unique ids are kept.
+- **Waiting updates**: an update entity reads on for every waiting UniFi update: switches, access points and other Network devices, each console's operating system, the Network and Protect applications installed on it, and every Protect camera, doorbell, chime and viewport. See [UniFi Site Manager](#unifi-site-manager).
 
 Add it as a custom repository:
 
@@ -222,7 +223,9 @@ Carrier Fabric entries have their own options. See [Carrier Fabric setup](#carri
 - **Controls.** The integration has switches for Wi-Fi networks and Network rules.
   Buttons restart devices. Wi-Fi QR images help you connect to a network.
 - **Firmware.** Update entities show the firmware version and indicate if a
-  newer version is available. The integration does not install firmware.
+  newer version is available. A device that reports a waiting update without
+  its version reads on with the latest version `update-available`. The
+  integration does not install firmware.
 - **Guest access.** Actions give access to guests and create or delete hotspot
   vouchers.
 
@@ -899,8 +902,8 @@ Remote entries use the same cloud API key to read account-wide data from UniFi S
 - Five-minute ISP metrics.
 - SD-WAN configuration types.
 
-Site Manager data appears in diagnostics. Entries with the same API key
-share one account refresh. A Site Manager failure does not stop the console
+Site Manager data appears in diagnostics and as firmware update entities
+(see below). Entries with the same API key share one account refresh. A Site Manager failure does not stop the console
 connection. The diagnostics report shows the collection status.
 
 Each Remote entry adds a Site Manager service device for each cloud site
@@ -924,6 +927,37 @@ one hour of age, including during a request cooldown. Cloud sites have
 their own identifiers and are independent of Network sites. The sample
 covers the cloud site as a whole. Per-uplink quality, active WAN and
 failover are outside the scope of these metrics.
+
+### Firmware updates for the whole account
+
+Every Remote entry sees every console, application and Protect device of the
+cloud account, so one Remote entry (the oldest enabled one) adds the update
+entities for the whole account and the others add none. If that entry is not
+loaded, they are absent until it is. Network devices keep their own update
+entities on their own entry: a local entry reads a device's waiting update from
+the console's classic device list (`upgradable`, `upgrade_to_firmware`), and a
+Remote entry also reads Site Manager's `firmwareStatus`.
+
+- **Console firmware** (each console): the installed version is the operating
+  system, such as 6.0.19. The waiting version is
+  `firmwareUpdate.latestAvailableVersion`, else the device's `updateAvailable`.
+  The schedule attributes are the console's automatic update schedule.
+- **Network application** and **Protect application** (each installed
+  application): the application version, its `updateAvailable` and its update
+  schedule.
+- **Firmware** (each Protect camera, doorbell, chime, viewport, sensor and
+  light): the version without its build suffix, with the raw version in
+  `raw_version`. Site Manager reports `firmwareStatus` and, when it knows it,
+  the waiting version in `updateAvailable`. It reports no schedule.
+- An entity reads on when an update waits, even when no version is known. It
+  then shows the latest version `update-available`.
+- Schedule attributes are `schedule_frequency`, `schedule_day` (0 is Sunday),
+  `schedule_hour`, `release_channel` and `early_access` (true on the Early
+  Access channel, which Site Manager reports as `beta`). A console that does not
+  report a schedule, such as one on UniFi OS 4.0, has none of the schedule
+  attributes.
+- A Site Manager collection that fails makes its entities unavailable; the
+  others stay available.
 
 ## UniFi Carrier Fabric (ISP)
 

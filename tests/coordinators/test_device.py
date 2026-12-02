@@ -3067,6 +3067,28 @@ class TestUnifiDeviceCoordinator:
         assert device_data["temperatures"][0]["name"] == "CPU"
 
     @pytest.mark.asyncio
+    async def test_async_update_data_merges_legacy_firmware(
+        self, coordinator: UnifiInsightsDeviceCoordinator
+    ):
+        """The legacy waiting-update fields reach the published device record."""
+        coordinator.network_client.devices.get_legacy_site_devices = AsyncMock(
+            return_value=[
+                {
+                    "mac": "AA:BB:CC:DD:EE:FF",
+                    "upgradable": True,
+                    "upgrade_to_firmware": "7.6.11.17555",
+                    "version": "7.5.15.17294",
+                }
+            ]
+        )
+
+        result = await coordinator._async_update_data()
+
+        device_data = result["devices"]["default"]["device1"]
+        assert device_data["upgradable"] is True
+        assert device_data["upgradeToFirmware"] == "7.6.11.17555"
+
+    @pytest.mark.asyncio
     async def test_async_update_data_merges_legacy_outlets(
         self, coordinator: UnifiInsightsDeviceCoordinator
     ):

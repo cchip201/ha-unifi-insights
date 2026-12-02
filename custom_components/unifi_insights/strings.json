@@ -1088,6 +1088,12 @@
     "update": {
       "firmware": {
         "name": "Firmware"
+      },
+      "console_firmware": {
+        "name": "Console firmware"
+      },
+      "application_firmware": {
+        "name": "{application} application"
       }
     },
     "device_tracker": {

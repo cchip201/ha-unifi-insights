@@ -46,6 +46,88 @@ def mock_device_coordinator(hass: HomeAssistant) -> UnifiInsightsDeviceCoordinat
     return coordinator
 
 
+class TestMergeLegacyFirmwareData:
+    """Test _merge_legacy_firmware_data branches."""
+
+    MAC = "00:11:22:33:44:55"
+
+    def test_mac_address_none(self):
+        """Return early if MAC cannot be normalized."""
+        device_dict: dict[str, Any] = {"name": "No MAC"}
+        UnifiInsightsDeviceCoordinator._merge_legacy_firmware_data(
+            device_dict, {self.MAC: {"upgradable": True}}
+        )
+        assert device_dict == {"name": "No MAC"}
+
+    def test_legacy_device_missing(self):
+        """Return early if no legacy record matches the device."""
+        device_dict: dict[str, Any] = {"mac": self.MAC}
+        UnifiInsightsDeviceCoordinator._merge_legacy_firmware_data(device_dict, {})
+        assert device_dict == {"mac": self.MAC}
+
+    def test_upgradable_and_target_are_merged(self):
+        """The waiting-update flag and its version are copied, stripped."""
+        device_dict: dict[str, Any] = {"mac": self.MAC, "firmwareVersion": "7.5.15"}
+        UnifiInsightsDeviceCoordinator._merge_legacy_firmware_data(
+            device_dict,
+            {
+                self.MAC: {
+                    "upgradable": True,
+                    "upgrade_to_firmware": " 7.6.11.17555 ",
+                    "version": "7.5.15.17294",
+                }
+            },
+        )
+        assert device_dict["upgradable"] is True
+        assert device_dict["upgradeToFirmware"] == "7.6.11.17555"
+        # The v1 version is kept: the legacy one only fills a blank.
+        assert device_dict["firmwareVersion"] == "7.5.15"
+
+    def test_not_upgradable_is_merged_as_false(self):
+        """A device the console says is current reads upgradable False."""
+        device_dict: dict[str, Any] = {"mac": self.MAC}
+        UnifiInsightsDeviceCoordinator._merge_legacy_firmware_data(
+            device_dict, {self.MAC: {"upgradable": False}}
+        )
+        assert device_dict["upgradable"] is False
+        assert "upgradeToFirmware" not in device_dict
+
+    @pytest.mark.parametrize("value", [None, 1, "yes"])
+    def test_non_boolean_upgradable_is_ignored(self, value):
+        """Only a boolean flag counts."""
+        device_dict: dict[str, Any] = {"mac": self.MAC}
+        UnifiInsightsDeviceCoordinator._merge_legacy_firmware_data(
+            device_dict, {self.MAC: {"upgradable": value}}
+        )
+        assert "upgradable" not in device_dict
+
+    @pytest.mark.parametrize("value", [None, "", "  ", 7])
+    def test_blank_or_non_text_target_is_ignored(self, value):
+        """A blank target names no version."""
+        device_dict: dict[str, Any] = {"mac": self.MAC}
+        UnifiInsightsDeviceCoordinator._merge_legacy_firmware_data(
+            device_dict, {self.MAC: {"upgrade_to_firmware": value}}
+        )
+        assert "upgradeToFirmware" not in device_dict
+
+    def test_legacy_version_fills_a_blank_firmware_version(self):
+        """A device the v1 record reports no firmware for gets the legacy version."""
+        device_dict: dict[str, Any] = {"mac": self.MAC, "firmwareVersion": ""}
+        UnifiInsightsDeviceCoordinator._merge_legacy_firmware_data(
+            device_dict, {self.MAC: {"version": " 1.4.3.1234 "}}
+        )
+        assert device_dict["firmwareVersion"] == "1.4.3.1234"
+
+    @pytest.mark.parametrize("value", [None, "", 3])
+    def test_blank_legacy_version_leaves_the_firmware_version(self, value):
+        """A blank legacy version fills nothing."""
+        device_dict: dict[str, Any] = {"mac": self.MAC}
+        UnifiInsightsDeviceCoordinator._merge_legacy_firmware_data(
+            device_dict, {self.MAC: {"version": value}}
+        )
+        assert "firmwareVersion" not in device_dict
+
+
 class TestMergeLegacyTemperatureData:
     """Test _merge_legacy_temperature_data branches."""
 

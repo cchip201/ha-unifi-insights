@@ -3,23 +3,49 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
+from homeassistant.components.update import UpdateEntity
+from homeassistant.config_entries import ConfigEntryDisabler
+from homeassistant.const import STATE_OFF, STATE_ON
+from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.unifi_insights.const import (
+    CONF_CONNECTION_TYPE,
+    CONNECTION_TYPE_LOCAL,
+    CONNECTION_TYPE_REMOTE,
+    DOMAIN,
+)
+from custom_components.unifi_insights.firmware_updates import UPDATE_AVAILABLE
 from custom_components.unifi_insights.update import (
     PARALLEL_UPDATES,
+    UnifiApplicationFirmwareUpdate,
+    UnifiConsoleFirmwareUpdate,
     UnifiNetworkDeviceUpdate,
+    UnifiProtectDeviceFirmwareUpdate,
     async_setup_entry,
 )
 from tests.fixtures.assertions import patch_attribute, require_mock, require_not_none
 from tests.fixtures.facade_data import (
+    facade_data,
     set_availability,
     with_device_fields,
     with_network_device,
     with_protect_collection,
     with_sections,
+)
+from tests.fixtures.firmware_updates import (
+    CAMERA,
+    CHIME,
+    HOST,
+    OTHER_HOST,
+    console_device,
+    controller,
+    device_record,
+    host_record,
+    site_manager_snapshot,
 )
 
 if TYPE_CHECKING:
@@ -250,9 +276,10 @@ class TestUnifiNetworkDeviceUpdate:
             device_id="device1",
         )
 
-        # When firmwareUpdatable=True but no upgrade version field,
-        # returns current version with +update suffix
-        assert entity.latest_version == "6.5.55+update"
+        # When firmwareUpdatable=True but no upgrade version field, the latest
+        # version is the placeholder, never a version built from the installed one
+        assert entity.latest_version == UPDATE_AVAILABLE
+        assert entity.state == STATE_ON
 
     def test_latest_version_with_upgrade_firmware(
         self, mock_coordinator: MagicMock
@@ -269,6 +296,7 @@ class TestUnifiNetworkDeviceUpdate:
         )
 
         assert entity.latest_version == "7.0.0"
+        assert entity.state == STATE_ON
 
     def test_latest_version_no_update(self, mock_coordinator: MagicMock) -> None:
         """Test latest version when no update available."""
@@ -283,6 +311,7 @@ class TestUnifiNetworkDeviceUpdate:
         )
 
         assert entity.latest_version == entity.installed_version
+        assert entity.state == STATE_OFF
 
     def test_available_when_coordinator_success(
         self, mock_coordinator: MagicMock
@@ -498,4 +527,475 @@ class TestNetworkDeviceUpdateEdgeCases:
             site_id="site1",
             device_id="device1",
         )
-        assert entity.latest_version == "update-available"
+        # Without an installed version the state cannot be told: unknown
+        assert entity.latest_version is None
+        assert entity.state is None
+
+
+def _coordinator(data: Any) -> MagicMock:
+    """Return a coordinator mock publishing ``data``."""
+    coordinator = MagicMock()
+    coordinator.last_update_success = True
+    coordinator.data = data
+    return coordinator
+
+
+def _network_entity(
+    record: dict[str, Any], site_manager: dict[str, Any] | None = None
+) -> UnifiNetworkDeviceUpdate:
+    """Return a Network device update entity over one record."""
+    data = with_network_device(
+        facade_data(site_manager=site_manager) if site_manager else facade_data(),
+        "site1",
+        "device1",
+        {"id": "device1", "name": "Switch", **record},
+    )
+    return UnifiNetworkDeviceUpdate(_coordinator(data), "site1", "device1")
+
+
+class TestUpdateStateReadsOn:
+    """A waiting update reads as on, through Home Assistant's own state logic.
+
+    These tests use the real ``UpdateEntity.state`` and ``AwesomeVersion``: the
+    bug they pin was invisible to tests that set the state directly.
+    """
+
+    def test_a_version_built_from_the_installed_one_reads_off(self) -> None:
+        """The old ``7.5.15+update`` reads as not newer: the trap stays pinned."""
+        trap = UpdateEntity()
+        trap._attr_installed_version = "7.5.15"
+        trap._attr_latest_version = "7.5.15+update"
+        assert trap.state == STATE_OFF
+
+    def test_legacy_upgradable_names_the_target(self) -> None:
+        """The legacy flag and upgrade_to_firmware turn the entity on."""
+        entity = _network_entity(
+            {
+                "firmwareVersion": "7.5.15",
+                "firmwareUpdatable": False,
+                "upgradable": True,
+                "upgradeToFirmware": "7.6.11",
+            }
+        )
+        assert entity.state == STATE_ON
+        assert entity.installed_version == "7.5.15"
+        assert entity.latest_version == "7.6.11"
+
+    def test_v1_flag_without_a_target_reads_on(self) -> None:
+        """firmwareUpdatable with no version still reads as on."""
+        entity = _network_entity(
+            {"firmwareVersion": "7.5.15", "firmwareUpdatable": True}
+        )
+        assert entity.state == STATE_ON
+        assert entity.latest_version == UPDATE_AVAILABLE
+        assert entity.latest_version != "7.5.15+update"
+
+    def test_up_to_date_reads_off(self) -> None:
+        """No flag: latest is installed and the entity is off."""
+        entity = _network_entity(
+            {"firmwareVersion": "7.6.11", "firmwareUpdatable": False}
+        )
+        assert entity.state == STATE_OFF
+        assert entity.latest_version == "7.6.11"
+
+    def test_cloud_device_flagged_by_site_manager_reads_on(self) -> None:
+        """A cloud entry's device the v1 flag misses is caught by Site Manager."""
+        snapshot = site_manager_snapshot(
+            devices=[
+                device_record(
+                    "aabbccddeeff",
+                    "Switch",
+                    product_line="network",
+                    firmware_status="updateAvailable",
+                )
+            ],
+            selected_host_id=HOST,
+        )
+        entity = _network_entity(
+            {
+                "firmwareVersion": "7.5.15",
+                "firmwareUpdatable": False,
+                "macAddress": "AA:BB:CC:DD:EE:FF",
+            },
+            snapshot,
+        )
+        assert entity.state == STATE_ON
+        assert entity.latest_version == UPDATE_AVAILABLE
+
+    def test_site_manager_without_a_selected_host_is_not_read(self) -> None:
+        """A local entry has no console to ask Site Manager about."""
+        snapshot = site_manager_snapshot()
+        entity = _network_entity(
+            {"firmwareVersion": "7.5.15", "macAddress": "AA:BB:CC:DD:EE:FF"},
+            snapshot,
+        )
+        assert entity.state == STATE_OFF
+
+    def test_extra_state_attributes(self) -> None:
+        """The source and whether the target is known are exposed."""
+        entity = _network_entity({"firmwareVersion": "1.0.0", "upgradable": True})
+        assert entity.extra_state_attributes == {
+            "firmware_source": "network",
+            "update_target_known": False,
+        }
+
+    def test_no_device_record_has_no_attributes(self) -> None:
+        """A device gone from the snapshot has nothing to show."""
+        entity = _network_entity({"firmwareVersion": "1.0.0"})
+        entity.coordinator.data = with_sections(
+            entity.coordinator.data, devices={"site1": {}}
+        )
+        assert entity.extra_state_attributes is None
+        assert entity.state is None
+
+
+def _site_manager_entity[T](
+    cls: type[T], snapshot: dict[str, Any] | None = None, *args: str
+) -> T:
+    """Return a Site Manager update entity over a snapshot."""
+    data = facade_data(site_manager=snapshot or site_manager_snapshot())
+    return cls(_coordinator(data), HOST, *args)  # type: ignore[call-arg]
+
+
+class TestSiteManagerUpdateEntities:
+    """Console operating system, application and Protect device entities."""
+
+    def test_console_waiting_update_reads_on(self) -> None:
+        """A console with a waiting operating system reads on, with schedule."""
+        entity = _site_manager_entity(
+            UnifiConsoleFirmwareUpdate,
+            site_manager_snapshot(host=host_record(latest="6.0.20")),
+        )
+        assert entity.state == STATE_ON
+        assert entity.installed_version == "6.0.19"
+        assert entity.latest_version == "6.0.20"
+        attributes = require_not_none(entity.extra_state_attributes)
+        assert attributes["schedule_frequency"] == "weekly"
+        assert attributes["schedule_day"] == 3
+        assert attributes["schedule_hour"] == 1
+        assert attributes["release_channel"] == "release"
+        assert attributes["early_access"] is False
+
+    def test_console_up_to_date_reads_off(self) -> None:
+        """Nothing waiting: off, latest is the installed version."""
+        entity = _site_manager_entity(UnifiConsoleFirmwareUpdate)
+        assert entity.state == STATE_OFF
+        assert entity.latest_version == "6.0.19"
+        assert entity.unique_id == f"site_manager_{HOST}_console_firmware_update"
+        assert entity.translation_key == "console_firmware"
+
+    def test_console_device_info(self) -> None:
+        """The console is named like every Network device: name and address."""
+        entity = _site_manager_entity(UnifiConsoleFirmwareUpdate)
+        info = require_not_none(entity.device_info)
+        assert info["name"] == "Console (10.0.2.20)"
+        assert info["model"] == "UNVR"
+        assert info["identifiers"] == {(DOMAIN, f"site_manager_{HOST}")}
+
+    def test_console_without_address_or_model(self) -> None:
+        """A console with no device record is named by its host name only."""
+        entity = _site_manager_entity(
+            UnifiConsoleFirmwareUpdate, site_manager_snapshot(devices=[])
+        )
+        info = require_not_none(entity.device_info)
+        assert info["name"] == "Console"
+        assert "model" not in info
+
+    def test_unlisted_console_falls_back_to_the_host_id(self) -> None:
+        """A host Site Manager no longer lists is still a valid entity."""
+        data = facade_data(site_manager=site_manager_snapshot())
+        entity = UnifiConsoleFirmwareUpdate(_coordinator(data), "gone")
+        info = require_not_none(entity.device_info)
+        assert info["name"] == "gone"
+        assert entity.available is False
+        assert entity.state is None
+        assert entity.extra_state_attributes is None
+
+    def test_application_waiting_update_reads_on(self) -> None:
+        """An application with a waiting version reads on, with its schedule."""
+        host = host_record(
+            controllers=[
+                controller(
+                    "protect",
+                    "7.3.74",
+                    update_available="7.3.80",
+                    schedule={"frequency": "daily", "hour": 3},
+                )
+            ]
+        )
+        entity = _site_manager_entity(
+            UnifiApplicationFirmwareUpdate,
+            site_manager_snapshot(host=host),
+            "protect",
+        )
+        assert entity.state == STATE_ON
+        assert entity.latest_version == "7.3.80"
+        assert entity.unique_id == f"site_manager_{HOST}_protect_application_update"
+        assert entity.translation_key == "application_firmware"
+        assert entity.translation_placeholders == {"application": "Protect"}
+        attributes = require_not_none(entity.extra_state_attributes)
+        assert attributes["schedule_frequency"] == "daily"
+        assert attributes["schedule_hour"] == 3
+        info = require_not_none(entity.device_info)
+        assert info["identifiers"] == {(DOMAIN, f"site_manager_{HOST}")}
+
+    def test_application_up_to_date_reads_off(self) -> None:
+        """An application with nothing waiting reads off."""
+        entity = _site_manager_entity(UnifiApplicationFirmwareUpdate, None, "network")
+        assert entity.state == STATE_OFF
+        assert entity.installed_version == "11.0.104"
+
+    def test_application_no_longer_installed(self) -> None:
+        """An application that is gone is unavailable, not a stale value."""
+        data = facade_data(site_manager=site_manager_snapshot())
+        entity = UnifiApplicationFirmwareUpdate(_coordinator(data), HOST, "network")
+        entity.coordinator.data = facade_data(
+            site_manager=site_manager_snapshot(
+                host=host_record(
+                    controllers=[controller("network", "", installed=False)]
+                )
+            )
+        )
+        assert entity.available is False
+        assert entity.state is None
+
+    def test_protect_device_flagged_reads_on(self) -> None:
+        """A Protect device whose firmwareStatus says so reads on."""
+        snapshot = site_manager_snapshot(
+            devices=[
+                device_record(CAMERA, "Front Door", firmware_status="updateAvailable")
+            ]
+        )
+        entity = _site_manager_entity(
+            UnifiProtectDeviceFirmwareUpdate, snapshot, CAMERA
+        )
+        assert entity.state == STATE_ON
+        assert entity.installed_version == "5.5.51"
+        assert entity.latest_version == UPDATE_AVAILABLE
+        assert entity.unique_id == f"site_manager_{HOST}_{CAMERA}_firmware_update"
+        assert entity.translation_key == "firmware"
+        info = require_not_none(entity.device_info)
+        assert info["name"] == "Front Door (10.0.2.20)"
+        assert info["identifiers"] == {(DOMAIN, f"site_manager_{HOST}_{CAMERA}")}
+        assert "connections" not in info
+
+    def test_protect_device_up_to_date_reads_off(self) -> None:
+        """A Protect device with nothing waiting reads off."""
+        entity = _site_manager_entity(UnifiProtectDeviceFirmwareUpdate, None, CHIME)
+        assert entity.state == STATE_OFF
+        assert entity.installed_version == "1.2.3"
+
+    def test_console_does_not_wait_for_the_devices_poll(self) -> None:
+        """A failed devices poll leaves the operating system and apps available."""
+        snapshot = site_manager_snapshot(devices_available=False)
+        assert _site_manager_entity(UnifiConsoleFirmwareUpdate, snapshot).available
+        assert _site_manager_entity(
+            UnifiApplicationFirmwareUpdate, snapshot, "network"
+        ).available
+        assert not _site_manager_entity(
+            UnifiProtectDeviceFirmwareUpdate, snapshot, CAMERA
+        ).available
+
+    def test_failed_hosts_poll_makes_consoles_unavailable(self) -> None:
+        """A failed hosts poll marks the operating system and apps unavailable."""
+        snapshot = site_manager_snapshot(hosts_available=False)
+        assert not _site_manager_entity(UnifiConsoleFirmwareUpdate, snapshot).available
+        assert not _site_manager_entity(
+            UnifiApplicationFirmwareUpdate, snapshot, "network"
+        ).available
+        assert _site_manager_entity(
+            UnifiProtectDeviceFirmwareUpdate, snapshot, CAMERA
+        ).available
+
+    def test_no_site_manager_snapshot(self) -> None:
+        """An entry that lost its Site Manager data reports nothing."""
+        entity = _site_manager_entity(UnifiConsoleFirmwareUpdate)
+        entity.coordinator.data = facade_data()
+        assert entity.available is False
+        assert entity.installed_version is None
+        application = _site_manager_entity(
+            UnifiApplicationFirmwareUpdate, None, "network"
+        )
+        application.coordinator.data = facade_data()
+        assert application.latest_version is None
+        device = _site_manager_entity(UnifiProtectDeviceFirmwareUpdate, None, CAMERA)
+        device.coordinator.data = facade_data()
+        assert device.latest_version is None
+
+    def test_console_update_reaches_every_state_through_the_real_state(self) -> None:
+        """A console flagged by status alone reads on, latest the placeholder."""
+        snapshot = site_manager_snapshot(
+            devices=[console_device(firmware_status="updateAvailable")]
+        )
+        entity = _site_manager_entity(UnifiConsoleFirmwareUpdate, snapshot)
+        assert entity.state == STATE_ON
+        assert entity.latest_version == UPDATE_AVAILABLE
+
+
+def _remote_entry(
+    hass: HomeAssistant,
+    entry_id: str,
+    data: Any,
+    *,
+    connection_type: str = CONNECTION_TYPE_REMOTE,
+    disabled: bool = False,
+) -> tuple[MockConfigEntry, MagicMock]:
+    """Add an entry whose coordinator publishes ``data``."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        entry_id=entry_id,
+        data={CONF_CONNECTION_TYPE: connection_type},
+        disabled_by=ConfigEntryDisabler.USER if disabled else None,
+    )
+    entry.add_to_hass(hass)
+    coordinator = _coordinator(data)
+    entry.runtime_data = MagicMock(coordinator=coordinator)
+    return entry, coordinator
+
+
+class TestSiteManagerDiscovery:
+    """Exactly one entry registers the account-wide update entities."""
+
+    @staticmethod
+    async def _add(hass: HomeAssistant, entry: MockConfigEntry) -> list[Any]:
+        added: list[Any] = []
+        await async_setup_entry(hass, entry, added.extend)
+        return added
+
+    @pytest.mark.asyncio
+    async def test_owner_registers_every_console_application_and_device(
+        self, hass: HomeAssistant
+    ) -> None:
+        """One console OS, its installed applications and its Protect devices."""
+        entry, _ = _remote_entry(
+            hass, "01A", facade_data(site_manager=site_manager_snapshot())
+        )
+        added = await self._add(hass, entry)
+        assert sorted(entity.unique_id for entity in added) == sorted(
+            [
+                f"site_manager_{HOST}_console_firmware_update",
+                f"site_manager_{HOST}_network_application_update",
+                f"site_manager_{HOST}_protect_application_update",
+                f"site_manager_{HOST}_{CAMERA}_firmware_update",
+                f"site_manager_{HOST}_{CHIME}_firmware_update",
+            ]
+        )
+
+    @pytest.mark.asyncio
+    async def test_two_remote_entries_register_the_entities_once(
+        self, hass: HomeAssistant
+    ) -> None:
+        """Both cloud entries see the whole account; only the oldest registers it."""
+        data = facade_data(site_manager=site_manager_snapshot())
+        older, _ = _remote_entry(hass, "01A", data)
+        newer, _ = _remote_entry(hass, "01B", data)
+        # The newer entry loads first: load order does not decide the owner.
+        from_newer = await self._add(hass, newer)
+        from_older = await self._add(hass, older)
+        assert from_newer == []
+        unique_ids = [entity.unique_id for entity in from_older]
+        assert len(unique_ids) == 5
+        assert len(set(unique_ids)) == 5
+
+    @pytest.mark.asyncio
+    async def test_owner_is_the_same_whichever_loads_first(
+        self, hass: HomeAssistant
+    ) -> None:
+        """Loading the older entry first gives the same single owner."""
+        data = facade_data(site_manager=site_manager_snapshot())
+        older, _ = _remote_entry(hass, "01A", data)
+        newer, _ = _remote_entry(hass, "01B", data)
+        from_older = await self._add(hass, older)
+        from_newer = await self._add(hass, newer)
+        assert len(from_older) == 5
+        assert from_newer == []
+
+    @pytest.mark.asyncio
+    async def test_disabled_entry_does_not_hold_the_ownership(
+        self, hass: HomeAssistant
+    ) -> None:
+        """A disabled older entry hands the entities to the next one."""
+        data = facade_data(site_manager=site_manager_snapshot())
+        _remote_entry(hass, "01A", data, disabled=True)
+        newer, _ = _remote_entry(hass, "01B", data)
+        assert len(await self._add(hass, newer)) == 5
+
+    @pytest.mark.asyncio
+    async def test_local_entry_never_registers_them(self, hass: HomeAssistant) -> None:
+        """A local entry has no Site Manager and registers none."""
+        data = facade_data(site_manager=site_manager_snapshot())
+        local, _ = _remote_entry(
+            hass, "01A", data, connection_type=CONNECTION_TYPE_LOCAL
+        )
+        _remote_entry(hass, "01B", data)
+        assert await self._add(hass, local) == []
+
+    @pytest.mark.asyncio
+    async def test_owner_without_site_manager_data_registers_none(
+        self, hass: HomeAssistant
+    ) -> None:
+        """An owner whose Site Manager data is missing adds nothing yet."""
+        entry, _ = _remote_entry(hass, "01A", facade_data())
+        assert await self._add(hass, entry) == []
+
+    @pytest.mark.asyncio
+    async def test_later_polls_add_only_what_is_new(self, hass: HomeAssistant) -> None:
+        """A repeated poll adds nothing twice; a new device is added once."""
+        entry, coordinator = _remote_entry(hass, "01A", facade_data())
+        added: list[Any] = []
+        await async_setup_entry(hass, entry, added.extend)
+        discover = coordinator.async_add_listener.call_args[0][0]
+
+        coordinator.data = facade_data(site_manager=site_manager_snapshot())
+        discover()
+        discover()
+        assert len(added) == 5
+
+        coordinator.data = facade_data(
+            site_manager=site_manager_snapshot(
+                devices=[
+                    console_device(),
+                    device_record(CAMERA, "Front Door"),
+                    device_record(CHIME, "Front Chime", model="Chime"),
+                    device_record("viewport-mac", "Viewport", model="Viewport"),
+                ]
+            )
+        )
+        discover()
+        assert len(added) == 6
+        assert (
+            added[-1].unique_id == f"site_manager_{HOST}_viewport-mac_firmware_update"
+        )
+
+    @pytest.mark.asyncio
+    async def test_every_console_of_the_account_is_covered(
+        self, hass: HomeAssistant
+    ) -> None:
+        """A second console contributes its own operating system and devices."""
+        snapshot = site_manager_snapshot()
+        snapshot["hosts"][OTHER_HOST] = host_record(controllers=[])
+        snapshot["devices"][OTHER_HOST] = {
+            "hostId": OTHER_HOST,
+            "devices": [console_device()],
+        }
+        entry, _ = _remote_entry(hass, "01A", facade_data(site_manager=snapshot))
+        added = await self._add(hass, entry)
+        assert f"site_manager_{OTHER_HOST}_console_firmware_update" in {
+            entity.unique_id for entity in added
+        }
+        assert len(added) == 6
+
+    @pytest.mark.asyncio
+    async def test_failing_source_leaves_the_entities_registered_but_unavailable(
+        self, hass: HomeAssistant
+    ) -> None:
+        """Entities of a source that failed are unavailable, not removed."""
+        data = facade_data(
+            site_manager=site_manager_snapshot(
+                hosts_available=False, devices_available=False
+            )
+        )
+        entry, _ = _remote_entry(hass, "01A", data)
+        added = await self._add(hass, entry)
+        assert len(added) == 5
+        assert not any(entity.available for entity in added)
