@@ -7,10 +7,26 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
-from homeassistant.components.update import UpdateEntity
+from homeassistant.components.update import (
+    ATTR_INSTALLED_VERSION,
+    ATTR_LATEST_VERSION,
+    SERVICE_SKIP,
+    UpdateEntity,
+)
+from homeassistant.components.update import (
+    DOMAIN as UPDATE_DOMAIN,
+)
+from homeassistant.components.update import (
+    async_setup as async_setup_update,
+)
 from homeassistant.config_entries import ConfigEntryDisabler
-from homeassistant.const import STATE_OFF, STATE_ON
-from pytest_homeassistant.common import MockConfigEntry
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNKNOWN,
+)
+from pytest_homeassistant.common import MockConfigEntry, MockEntityPlatform
 
 from custom_components.unifi_insights.const import (
     CONF_CONNECTION_TYPE,
@@ -49,6 +65,8 @@ from tests.fixtures.firmware_updates import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from homeassistant.core import HomeAssistant
 
 
@@ -999,3 +1017,379 @@ class TestSiteManagerDiscovery:
         added = await self._add(hass, entry)
         assert len(added) == 5
         assert not any(entity.available for entity in added)
+
+
+class TestHasUpdateAndRegisteredState:
+    """
+    Upstream #533: a flagged update reads on, in a registered Home Assistant entity.
+
+    The fork reaches the same state through ``version_is_newer`` (cmcore, 2508),
+    so the latest version is its ``update-available`` placeholder, never the
+    ``<installed>+update`` marker upstream shows.
+    """
+
+    @staticmethod
+    def _make_coordinator(device_data: dict[str, object]) -> MagicMock:
+        """Build a facade coordinator mock with a single network device."""
+        coordinator = MagicMock()
+        coordinator.protect_client = None
+        coordinator.network_client = MagicMock()
+        coordinator.network_client.base_url = "https://192.168.1.1"
+        coordinator.last_update_success = True
+        coordinator.async_add_listener = MagicMock(return_value=MagicMock())
+        coordinator.data = {
+            "sites": {"site1": {"id": "site1", "meta": {"name": "Test Site"}}},
+            "devices": {"site1": {"device1": device_data}},
+            "clients": {"site1": {}},
+            "protect": {
+                "cameras": {},
+                "lights": {},
+                "sensors": {},
+                "nvrs": {},
+                "viewers": {},
+                "chimes": {},
+            },
+        }
+        return coordinator
+
+    @staticmethod
+    async def _register_entity(
+        hass: HomeAssistant, coordinator: MagicMock
+    ) -> tuple[UnifiNetworkDeviceUpdate, Callable[[], None]]:
+        """Register the update entity on a real Home Assistant entity platform."""
+        await async_setup_update(hass, {})
+        entity = UnifiNetworkDeviceUpdate(
+            coordinator=coordinator,
+            site_id="site1",
+            device_id="device1",
+        )
+        entry = MockConfigEntry(domain=DOMAIN)
+        entry.add_to_hass(hass)
+        platform = MockEntityPlatform(hass, domain=UPDATE_DOMAIN, platform_name=DOMAIN)
+        platform.config_entry = entry
+        await platform.async_add_entities([entity])
+        await hass.async_block_till_done()
+        listener: Callable[[], None] = coordinator.async_add_listener.call_args[0][0]
+        return entity, listener
+
+    def test_has_update_true_without_target_version(self) -> None:
+        """Test has_update is True when firmwareUpdatable is True without target."""
+        coordinator = self._make_coordinator(
+            {
+                "id": "device1",
+                "name": "USW-24-G2",
+                "model": "USW-24-G2",
+                "state": "ONLINE",
+                "firmwareVersion": "7.5.15",
+                "firmwareUpdatable": True,
+            }
+        )
+        entity = UnifiNetworkDeviceUpdate(
+            coordinator=coordinator, site_id="site1", device_id="device1"
+        )
+        assert entity.latest_version == UPDATE_AVAILABLE
+        assert entity.has_update is True
+
+    def test_has_update_true_with_snake_case_flag(self) -> None:
+        """Test has_update returns True for snake_case firmware_updatable."""
+        coordinator = self._make_coordinator(
+            {
+                "id": "device1",
+                "name": "USW-24-G2",
+                "model": "USW-24-G2",
+                "state": "ONLINE",
+                "firmware_version": "7.5.15",
+                "firmware_updatable": True,
+            }
+        )
+        entity = UnifiNetworkDeviceUpdate(
+            coordinator=coordinator, site_id="site1", device_id="device1"
+        )
+        assert entity.latest_version == UPDATE_AVAILABLE
+        assert entity.has_update is True
+
+    def test_has_update_true_with_explicit_target_version(self) -> None:
+        """Test has_update returns True when flag is True with explicit target."""
+        coordinator = self._make_coordinator(
+            {
+                "id": "device1",
+                "name": "USW-24-G2",
+                "model": "USW-24-G2",
+                "state": "ONLINE",
+                "firmwareVersion": "7.5.15",
+                "firmwareUpdatable": True,
+                "upgradeToFirmware": "7.6.11",
+            }
+        )
+        entity = UnifiNetworkDeviceUpdate(
+            coordinator=coordinator, site_id="site1", device_id="device1"
+        )
+        assert entity.latest_version == "7.6.11"
+        assert entity.has_update is True
+
+    @pytest.mark.parametrize(
+        "extra_fields",
+        [
+            {"firmwareUpdatable": False},
+            {},
+        ],
+    )
+    def test_has_update_delegates_to_super_when_flag_false_or_absent(
+        self, extra_fields: dict[str, object]
+    ) -> None:
+        """Test has_update delegates to super() when flag is false or absent."""
+        coordinator = self._make_coordinator(
+            {
+                "id": "device1",
+                "name": "USW-24-G2",
+                "model": "USW-24-G2",
+                "state": "ONLINE",
+                "firmwareVersion": "7.5.15",
+                **extra_fields,
+            }
+        )
+        entity = UnifiNetworkDeviceUpdate(
+            coordinator=coordinator, site_id="site1", device_id="device1"
+        )
+        assert entity.installed_version == "7.5.15"
+        assert entity.latest_version == "7.5.15"
+        assert entity.has_update is False
+
+    def test_has_update_false_when_device_record_missing(self) -> None:
+        """Test has_update returns False without raising when record is missing."""
+        coordinator = self._make_coordinator(
+            {
+                "id": "device1",
+                "name": "USW-24-G2",
+                "firmwareVersion": "7.5.15",
+                "firmwareUpdatable": True,
+            }
+        )
+        entity = UnifiNetworkDeviceUpdate(
+            coordinator=coordinator, site_id="site1", device_id="device1"
+        )
+        coordinator.data = with_sections(coordinator.data, devices={"site1": {}})
+        assert entity.has_update is False
+
+    def test_has_update_false_when_device_record_malformed(self) -> None:
+        """Test has_update returns False without raising when record is not a dict."""
+        coordinator = self._make_coordinator(
+            {
+                "id": "device1",
+                "name": "USW-24-G2",
+                "firmwareVersion": "7.5.15",
+                "firmwareUpdatable": True,
+            }
+        )
+        entity = UnifiNetworkDeviceUpdate(
+            coordinator=coordinator, site_id="site1", device_id="device1"
+        )
+        coordinator.data = with_sections(
+            coordinator.data, devices={"site1": {"device1": "malformed"}}
+        )
+        assert entity.has_update is False
+
+    @pytest.mark.asyncio
+    async def test_registered_state_on_without_target_version(
+        self, hass: HomeAssistant
+    ) -> None:
+        """Test a registered entity reports ON with the update-available placeholder."""
+        coordinator = self._make_coordinator(
+            {
+                "id": "device1",
+                "name": "USW-24-G2",
+                "model": "USW-24-G2",
+                "state": "ONLINE",
+                "firmwareVersion": "7.5.15",
+                "firmwareUpdatable": True,
+            }
+        )
+        entity, _ = await self._register_entity(hass, coordinator)
+
+        state = require_not_none(hass.states.get(entity.entity_id))
+        assert state.state == STATE_ON
+        assert state.attributes[ATTR_INSTALLED_VERSION] == "7.5.15"
+        assert state.attributes[ATTR_LATEST_VERSION] == UPDATE_AVAILABLE
+
+    @pytest.mark.asyncio
+    async def test_registered_state_off_when_not_updatable(
+        self, hass: HomeAssistant
+    ) -> None:
+        """Test registered entity reports OFF when firmwareUpdatable is False."""
+        coordinator = self._make_coordinator(
+            {
+                "id": "device1",
+                "name": "USW-24-G2",
+                "model": "USW-24-G2",
+                "state": "ONLINE",
+                "firmwareVersion": "7.5.15",
+                "firmwareUpdatable": False,
+            }
+        )
+        entity, _ = await self._register_entity(hass, coordinator)
+
+        state = require_not_none(hass.states.get(entity.entity_id))
+        assert state.state == STATE_OFF
+        assert state.attributes[ATTR_INSTALLED_VERSION] == "7.5.15"
+        assert state.attributes[ATTR_LATEST_VERSION] == "7.5.15"
+
+    @pytest.mark.asyncio
+    async def test_registered_state_on_with_real_target_version(
+        self, hass: HomeAssistant
+    ) -> None:
+        """Test registered entity reports ON when an explicit target version exists."""
+        coordinator = self._make_coordinator(
+            {
+                "id": "device1",
+                "name": "USW-24-G2",
+                "model": "USW-24-G2",
+                "state": "ONLINE",
+                "firmwareVersion": "7.5.15",
+                "firmwareUpdatable": True,
+                "upgradeToFirmware": "7.6.11",
+            }
+        )
+        entity, _ = await self._register_entity(hass, coordinator)
+
+        state = require_not_none(hass.states.get(entity.entity_id))
+        assert state.state == STATE_ON
+        assert state.attributes[ATTR_INSTALLED_VERSION] == "7.5.15"
+        assert state.attributes[ATTR_LATEST_VERSION] == "7.6.11"
+
+    @pytest.mark.asyncio
+    async def test_registered_state_unknown_when_installed_version_missing(
+        self, hass: HomeAssistant
+    ) -> None:
+        """Test registered entity reports unknown when installed version is missing."""
+        coordinator = self._make_coordinator(
+            {
+                "id": "device1",
+                "name": "USW-24-G2",
+                "model": "USW-24-G2",
+                "state": "ONLINE",
+                "firmwareUpdatable": True,
+            }
+        )
+        entity, _ = await self._register_entity(hass, coordinator)
+
+        state = require_not_none(hass.states.get(entity.entity_id))
+        assert state.state == STATE_UNKNOWN
+        assert state.attributes[ATTR_INSTALLED_VERSION] is None
+        # cmcore (2508): no installed version, no latest version to name.
+        assert state.attributes[ATTR_LATEST_VERSION] is None
+
+    @pytest.mark.asyncio
+    async def test_registered_state_refresh_transition_on_to_off(
+        self, hass: HomeAssistant
+    ) -> None:
+        """Test same entity ID transitions ON -> OFF after upgrade clears flag."""
+        coordinator = self._make_coordinator(
+            {
+                "id": "device1",
+                "name": "USW-24-G2",
+                "model": "USW-24-G2",
+                "state": "ONLINE",
+                "firmwareVersion": "7.5.15",
+                "firmwareUpdatable": True,
+            }
+        )
+        entity, listener = await self._register_entity(hass, coordinator)
+        assert require_not_none(hass.states.get(entity.entity_id)).state == STATE_ON
+
+        coordinator.data = with_network_device(
+            coordinator.data,
+            "site1",
+            "device1",
+            {
+                "id": "device1",
+                "name": "USW-24-G2",
+                "model": "USW-24-G2",
+                "state": "ONLINE",
+                "firmwareVersion": "7.6.11",
+                "firmwareUpdatable": False,
+            },
+        )
+        listener()
+        await hass.async_block_till_done()
+
+        state = require_not_none(hass.states.get(entity.entity_id))
+        assert state.state == STATE_OFF
+        assert state.attributes[ATTR_INSTALLED_VERSION] == "7.6.11"
+        assert state.attributes[ATTR_LATEST_VERSION] == "7.6.11"
+
+    @pytest.mark.asyncio
+    async def test_registered_state_skip_holds_until_the_console_names_a_target(
+        self, hass: HomeAssistant
+    ) -> None:
+        """
+        update.skip holds on the placeholder; a named target brings the update back.
+
+        cmcore (2508) differs from upstream here. Upstream's latest version is
+        ``<installed>+update``, so a new installed version is a new latest version
+        and re-enables ON. The fork's placeholder (``update-available``) does not
+        change with the installed version, so a skip of an update with no named
+        target also skips the next one until the console names a target version.
+        """
+        coordinator = self._make_coordinator(
+            {
+                "id": "device1",
+                "name": "USW-24-G2",
+                "model": "USW-24-G2",
+                "state": "ONLINE",
+                "firmwareVersion": "7.5.15",
+                "firmwareUpdatable": True,
+            }
+        )
+        entity, listener = await self._register_entity(hass, coordinator)
+        assert require_not_none(hass.states.get(entity.entity_id)).state == STATE_ON
+
+        await hass.services.async_call(
+            UPDATE_DOMAIN,
+            SERVICE_SKIP,
+            {ATTR_ENTITY_ID: entity.entity_id},
+            blocking=True,
+        )
+        await hass.async_block_till_done()
+        assert require_not_none(hass.states.get(entity.entity_id)).state == STATE_OFF
+
+        coordinator.data = with_network_device(
+            coordinator.data,
+            "site1",
+            "device1",
+            {
+                "id": "device1",
+                "name": "USW-24-G2",
+                "model": "USW-24-G2",
+                "state": "ONLINE",
+                "firmwareVersion": "7.5.20",
+                "firmwareUpdatable": True,
+            },
+        )
+        listener()
+        await hass.async_block_till_done()
+
+        state = require_not_none(hass.states.get(entity.entity_id))
+        assert state.state == STATE_OFF
+        assert state.attributes[ATTR_INSTALLED_VERSION] == "7.5.20"
+        assert state.attributes[ATTR_LATEST_VERSION] == UPDATE_AVAILABLE
+
+        coordinator.data = with_network_device(
+            coordinator.data,
+            "site1",
+            "device1",
+            {
+                "id": "device1",
+                "name": "USW-24-G2",
+                "model": "USW-24-G2",
+                "state": "ONLINE",
+                "firmwareVersion": "7.5.20",
+                "firmwareUpdatable": True,
+                "upgradeToFirmware": "7.6.11",
+            },
+        )
+        listener()
+        await hass.async_block_till_done()
+
+        state = require_not_none(hass.states.get(entity.entity_id))
+        assert state.state == STATE_ON
+        assert state.attributes[ATTR_LATEST_VERSION] == "7.6.11"

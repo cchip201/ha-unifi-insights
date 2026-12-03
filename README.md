@@ -3,6 +3,8 @@
 Monitor and control UniFi devices from Home Assistant. UniFi Insights adds
 entities, actions, and six dashboard cards.
 
+<!-- ha-marketplace:exclude-start -->
+
 <!-- BADGES:START -->
 
 [![Marketplace and HACS](https://img.shields.io/badge/Marketplace%20%7C%20HACS-Default-orange.svg)](https://www.hacs.xyz/docs/marketplace/)
@@ -40,6 +42,8 @@ This fork and upstream install into the same folder (`custom_components/unifi_in
 - **Products** · [Overview](#overview) · [Supported UniFi products](#supported-unifi-products)
 - **Home Assistant** · [Automation blueprints](#automation-blueprints) · [Dashboard cards](#dashboard-cards)
 - **Help** · [Troubleshooting](#troubleshooting) · [Contributing](#contributing) · [License](#license)
+
+<!-- ha-marketplace:exclude-end -->
 
 ## Overview
 
@@ -87,6 +91,8 @@ The integration also works if the console runs only Network, Protect, or InnerSp
   Sensor mounting orientation, anti-flicker video mode, and external alarm manager
   panel gating require Protect 7.4.96 or later.
 
+<!-- ha-marketplace:exclude-start -->
+
 ## Installation
 
 ### Marketplace (Home Assistant 2026.11 and newer, recommended)
@@ -131,6 +137,8 @@ sha256sum -c SHA256SUMS
 ```
 
 On macOS, use `shasum -a 256 -c SHA256SUMS` for the checksum check.
+
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration
 
@@ -180,13 +188,15 @@ For Carrier Fabric, enter the ISP API key. See
 To change these settings, open **Settings** → **Devices & services** →
 **UniFi Insights** → **Configure**.
 
-| Option                | Default | Description                                                                                                                                                                                                                                      |
-| --------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Track WiFi Clients    | Off     | Creates a device tracker for each wireless client. This can add many entities on busy networks.                                                                                                                                                  |
-| Track Wired Clients   | Off     | Creates a device tracker for each wired client.                                                                                                                                                                                                  |
-| Enable Client Control | On      | Creates client allow/block switches, reconnect buttons and disabled-by-default Wake-on-LAN buttons for wired clients. Turn off for read-only monitoring.                                                                                         |
-| Sites                 | All     | Appears if the console lists sites and either condition applies. It lists more than one site, or the entry has a saved site filter. Select the sites to poll. Leave this field empty to poll all sites.                                          |
-| Poll interval (s)     | 30/120  | How often devices, clients and Protect are polled, 30-900 s. Cloud entries default to 120 s because UniFi's remote connector times out (HTTP 408) under faster polling; local entries default to 30 s. Clear the field to return to the default. |
+| Option                          | Default | Description                                                                                                                                                                                                                                             |
+| ------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Track WiFi Clients              | Off     | Creates a device tracker for each wireless client. This can add many entities on busy networks.                                                                                                                                                         |
+| Track Wired Clients             | Off     | Creates a device tracker for each wired client.                                                                                                                                                                                                         |
+| Tracked clients                 | All     | Appears when there are clients to pick. Select clients by MAC address to track only those; leave it empty to track every client of the enabled types. Track WiFi Clients and Track Wired Clients still apply. Deselecting a client removes its tracker. |
+| Enable Client Control           | On      | Creates client allow/block switches, reconnect buttons and disabled-by-default Wake-on-LAN buttons for wired clients. Turn off for read-only monitoring.                                                                                                |
+| Sites                           | All     | Appears if the console lists sites and either condition applies. It lists more than one site, or the entry has a saved site filter. Select the sites to poll. Leave this field empty to poll all sites.                                                 |
+| Group devices by network uplink | Off     | Adds a **UniFi devices** sidebar panel for administrators. It lists each device under the switch, access point or gateway it is directly connected to. See [Grouped device panel](#grouped-device-panel). Not available for Carrier Fabric entries.     |
+| Poll interval (s)               | 30/120  | How often devices, clients and Protect are polled, 30-900 s. Cloud entries default to 120 s because UniFi's remote connector times out (HTTP 408) under faster polling; local entries default to 30 s. Clear the field to return to the default.        |
 
 The integration enables new client trackers. This also applies to Home
 Assistant 2026.11 and later, which disable network-scanner trackers by default.
@@ -199,6 +209,43 @@ Home Assistant. If the tracker belongs to an access point or switch device,
 the integration changes only the tracker name.
 
 Carrier Fabric entries have their own options. See [Carrier Fabric setup](#carrier-fabric-setup).
+
+#### Grouped device panel
+
+Home Assistant's own device list for an integration cannot nest one device
+under another by network connection. When **Group devices by network uplink**
+is on, the integration adds its own **UniFi devices** panel to the sidebar
+instead. The panel is for administrators only: other users do not see it, and
+its data commands refuse them.
+
+The panel lists one section for each selected site. Each device appears under
+the device it is directly connected to, with the port number when it is known.
+Select a device to open its Home Assistant device page. Cameras that are not
+also UniFi Network devices appear under the switch or access point that UniFi
+Network reports for them.
+
+The panel only nests a device when the link is current and certain. A device
+stays at the top level of its site, with a short reason, when:
+
+- UniFi reports no uplink for it (**no uplink**).
+- The only link UniFi knows is from before the device went offline
+  (**historical**).
+- The link matches more than one device, or the camera's two link sources
+  disagree (**ambiguous**).
+- The parent is not in the same site (**parent not found**).
+- Two or more devices name each other as their uplink (**cycle**).
+- The latest UniFi Network poll failed (**stale**). The panel then also shows
+  that its data may be out of date.
+
+A camera whose site cannot be found appears under **Unassigned**. Every other
+device of the entry, such as the site device, standalone client devices and
+Access or InnerSpace devices, appears under **Other devices**. No device is
+hidden.
+
+Turning the option on or off does not reload the integration. It does not
+change device or entity IDs, names, areas, labels or automations, and it does
+not change Home Assistant's own device list. The panel stays in the sidebar
+while at least one loaded UniFi Insights entry has the option on.
 
 ## UniFi Network
 
@@ -259,7 +306,7 @@ Use the UniFi app to install firmware.
 | _WAN name_ Connection                                        | Binary sensor  | Internet connection state of each WAN (DHCP, static or PPPoE)                          |
 | _Tunnel name_ Site-to-Site VPN                               | Binary sensor  | Connection state of each site-to-site VPN tunnel                                       |
 | WAN IP Address, WAN Uptime                                   | Sensor         | Gateway, disabled by default                                                           |
-| LED                                                          | Light          | Turn a Network device status LED on or off. The site default shows as unknown.         |
+| LED                                                          | Light          | Status LED on or off, brightness on some devices. Site default shows as unknown.       |
 | WiFi _network name_                                          | Switch         | Turn a Wi-Fi network on or off                                                         |
 | _Policy name_                                                | Switch         | Turn a user-defined firewall policy on or off. A console-generated "(Return)" policy gets no switch: it follows its parent, and its id changes whenever a policy is deleted |
 | _Route name_                                                 | Switch         | Turn a policy-based route on or off                                                    |
@@ -299,6 +346,20 @@ The console can refuse requests for a few seconds while it applies a
 change. This occurred in testing after static route changes. The rule
 switches for that site stay unavailable until the next read, usually
 after 15 seconds.
+
+### Status LED
+
+The **LED** light sets the status LED of a Network device to on or off.
+The site default LED setting shows as unknown.
+
+The light also offers brightness when the device's classic record reports
+`led_override_color_brightness`. Testing found this on a U7 Pro XGS access
+point and on USM8P switches. Other devices keep the on/off light.
+
+- Brightness is shown only while the LED mode is on.
+- 0 % turns the LED off.
+- Turning on with a brightness also switches an LED that is off to on.
+  An LED that follows the site default keeps the site default.
 
 ### Access point radios
 
@@ -559,12 +620,15 @@ It records a warning. The guest network uses the time and limits from UniFi.
   `featureFlags.useExternalAlarmManager` (Protect 7.4.96+), the local NVR alarm
   panel is hidden or made unavailable, and individual `alarm_control_panel`
   entities are created for each external arm profile (supporting arm away and
-  disarm; profile CRUD and PIN management stay in UniFi OS).
+  disarm; profile CRUD and PIN management stay in UniFi OS). On Protect
+  7.4.112 and later, each profile panel also shows the `arms_without_pin` and
+  `skips_pin_lockout` attributes.
 - **Speakers.** Protect speakers provide a **Stop siren** button to stop an
   active siren (Protect 7.4.96+).
 - **Security devices.** The integration shows alarm hub tamper, Thread
   network status, and keypad fob settings. Thread and keypad fob data
-  need Protect 7.3.70 or later. These entities are read-only.
+  need Protect 7.3.70 or later. The keypad Arm and Night key indicator
+  settings need Protect 7.4.112 or later. These entities are read-only.
 - **Live views.** Actions create a live view or select one on a viewer.
 
 ### Protect entities
@@ -592,6 +656,7 @@ It records a warning. The guest network uses the time and limits from UniFi.
 | Thread Network                                                                                                       | Binary sensor         | On when a gateway's Thread network reports a problem                                                        |
 | Thread Role, Thread Joined Devices                                                                                   | Sensor                | Thread gateways, diagnostic                                                                                 |
 | Keypad Beep, Keypad Beep Volume, Arm Control                                                                         | Binary sensor, sensor | Keypad fobs, diagnostic, disabled by default                                                                |
+| Keypad Arm Indicator, Keypad Night Indicator, and their Interval and Brightness                                      | Binary sensor, sensor | Keypad fobs (Protect 7.4.112+), diagnostic, disabled by default                                             |
 | Siren (named after the device)                                                                                       | Siren                 | Protect sirens: sound for 5, 10, 20 or 30 seconds, with volume                                              |
 | Stop siren                                                                                                           | Button                | Protect speakers: stop an active siren (Protect 7.4.96+)                                                    |
 | Alarm                                                                                                                | Alarm control panel   | NVRs that report an arm mode: arm away and disarm with the selected arm profile                             |
@@ -1429,12 +1494,16 @@ within one report. The report keeps device, site, and camera names.
 The Mobility section gives counts, for example router counts by state and
 model. It omits workspace names, router names, addresses, and locations.
 
+<!-- ha-marketplace:exclude-start -->
+
 ## Contributing
 
 Read the [contributor guide](CONTRIBUTING.md). Open an issue before you submit a change.
 
 The [domain glossary](GLOSSARY.md) and [architecture decisions](docs/development/DECISIONS.md)
 give the project terms and describe the design of the integration.
+
+<!-- ha-marketplace:exclude-end -->
 
 ## License
 
