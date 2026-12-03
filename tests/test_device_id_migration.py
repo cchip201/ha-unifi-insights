@@ -11,6 +11,7 @@ import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import label_registry as lr
 from pytest_homeassistant.common import MockConfigEntry
 from unifi_official_api.network.models import Device
 
@@ -146,6 +147,9 @@ async def test_migrates_device_and_entities_in_place(hass: HomeAssistant) -> Non
     dev_reg = dr.async_get(hass)
     ent_reg = er.async_get(hass)
     device = _mac_device(hass, entry)
+    # HA 2026.12 refuses a label that is not in the label registry.
+    for label in ("network", "keep"):
+        lr.async_get(hass).async_create(label)
     dev_reg.async_update_device(device.id, area_id=None, labels={"network"})
     cpu = _entity(hass, entry, device, "sensor", f"{SITE}_{MAC}_cpu_usage", "cpu")
     port = _entity(hass, entry, device, "sensor", f"{MAC}_port_tx_bytes_1", "port_tx")

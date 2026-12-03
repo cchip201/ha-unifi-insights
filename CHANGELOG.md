@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2026.12.0-cmcore.1] - 2026-12-03
+
+### Changed
+
+- cmcore: merged upstream v2026.12.0 into the fork. The fork's own changes stand on top of it (backlogs 663, 1795, 1715.1, 529, 976, 1374, 643, 2508, 2510), and every entity the fork already had keeps its unique id.
+- cmcore (backlog 2508): upstream's fix for Network firmware update entities that read `off` when the controller flags an update without a target version (#533) is covered by the fork's own reading, which already reads such a device as `on`. The fork keeps its `update-available` placeholder as the latest version (upstream shows `<installed>+update`) and does not take upstream's `has_update` override.
+- cmcore (backlog 663): the options form keeps the fork's **Poll interval (s)** field beside upstream's **Group devices by network uplink** and **Tracked clients** options. A cleared interval field still removes the stored interval now that the form merges its fields into the saved options.
+- cmcore (backlog 643): a tracker restored for an offline client keeps its AP or switch device and also takes upstream's selected-client track types.
+
+## [2026.12.0] - 2026-12-03
+
+### Added
+
+- Add the **Keypad Arm Indicator** and **Keypad Night Indicator** binary sensors and the **Keypad Arm Indicator Interval**, **Keypad Arm Indicator Brightness**, **Keypad Night Indicator Interval** and **Keypad Night Indicator Brightness** sensors for keypad fobs (Protect 7.4.112+). They are diagnostic and disabled by default. The interval sensors are durations in seconds. An interval outside 1-60 seconds, or a brightness outside 1-100 %, reads as unknown. Consoles older than 7.4.112 do not report these settings, so the entities read as unknown there. [#542](https://github.com/tinkerologie/ha-unifi-insights/issues/542)
+- Add the `arms_without_pin` and `skips_pin_lockout` attributes to the external arm profile alarm control panel (Protect 7.4.112+). They are left out when Protect does not report them or reports a value that is not true or false. [#542](https://github.com/tinkerologie/ha-unifi-insights/issues/542)
+- Add the **Group devices by network uplink** option for Network and Protect entries, off by default. When it is on, an administrator-only **UniFi devices** sidebar panel lists each device under the switch, access point or gateway it is directly connected to, and links to its device page. Only current, unambiguous links are used; other devices stay at the top level with a reason. Turning the option on or off does not reload the entry or change any device or entity. [#519](https://github.com/tinkerologie/ha-unifi-insights/issues/519)
+- Add brightness to the Network status **LED** light when the device's classic record reports `led_override_color_brightness`. Testing found this on a U7 Pro XGS access point and on USM8P switches; other devices keep the on/off light. 0 % turns the LED off, and turning on with a brightness also switches an LED that is off to on. A brightness change is held over stale polls for up to 60 seconds, like the LED mode. [#523](https://github.com/tinkerologie/ha-unifi-insights/issues/523)
+- Add the optional **Tracked clients** option for Network entries. Select clients by MAC address, or leave the list empty to keep tracking all clients of the enabled types. The Track WiFi Clients and Track Wired Clients options still apply. A selected offline client gets or keeps a tracker on reload. It shows Away until it connects using an enabled connection type. It then tracks presence across Wi-Fi and wired connections until the next reload. Deselecting a client removes its tracker. [#511](https://github.com/tinkerologie/ha-unifi-insights/issues/511)
+
+### Changed
+
+- Bump `unifi-official-api` from `3.3.1` to `3.4.0` for UniFi Protect 7.4.112+ typed PIN-list and keypad-indicator model support.
+- Removing a client tracker now also removes its standalone client device when no other entity, enabled or disabled, uses it. This applies to the Tracked clients filter, to a client type that is no longer tracked, and to turning client tracking off. Devices of switches and access points are never removed this way. [#511](https://github.com/tinkerologie/ha-unifi-insights/issues/511)
+
+### Fixed
+
+- Add per-section exponential backoff, structured debug logging, diagnostics reporting (`config_section_failures`), and a consolidated `config_section_stale` Repair warning (automatically cleared on recovery or unload) when optional config sections such as `firewall_rules` fail repeatedly and retain last-known data. [#536](https://github.com/tinkerologie/ha-unifi-insights/issues/536)
+- Keep an existing client tracker row owned by its original config entry when another entry discovers the same client MAC, instead of moving ownership or logging duplicate unique ID errors. [#522](https://github.com/tinkerologie/ha-unifi-insights/issues/522)
+- Keep a client tracker when the same MAC is eligible on one site and has a disabled connection type on another. Before, setup removed the tracker. [#511](https://github.com/tinkerologie/ha-unifi-insights/issues/511)
+- Report `on` on UniFi Network firmware update entities when the controller flags a firmware update without providing a target version (previously the `<installed>+update` fallback was ignored by SemVer comparison, keeping entities `off`). [#533](https://github.com/tinkerologie/ha-unifi-insights/issues/533)
+
 ## [2026.11.3-cmcore.2] - 2026-12-02
 
 ### Fixed
