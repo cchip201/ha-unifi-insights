@@ -767,6 +767,32 @@ async def test_remove_config_entry_device_refuses_wifi_a_polled_site_serves(
 
 
 @pytest.mark.parametrize(
+    "identifier",
+    [
+        "innerspace_r1",
+        "innerspace_floor_plan_p1",
+    ],
+)
+async def test_remove_config_entry_device_innerspace_needs_no_coordinator(
+    hass: HomeAssistant, identifier: str
+) -> None:
+    """An InnerSpace device or floor plan is removable only without InnerSpace."""
+    entry = _entry_with_sites({"default": "Default"}, ["default"])
+    device = _device_entry(identifier)
+
+    # The entry reads InnerSpace, so the device and its placement stay.
+    assert await async_remove_config_entry_device(hass, entry, device) is False
+
+    # The entry set up without InnerSpace, so nothing can update them again.
+    entry.runtime_data.innerspace_coordinator = None
+    assert await async_remove_config_entry_device(hass, entry, device) is True
+
+    # A device that is not an InnerSpace one is not covered by this rule.
+    network = _device_entry("default_device-1")
+    assert await async_remove_config_entry_device(hass, entry, network) is False
+
+
+@pytest.mark.parametrize(
     ("identifiers", "expected"),
     [
         # A site deleted on the console is in no site list at all.

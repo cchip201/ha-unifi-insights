@@ -1287,7 +1287,9 @@ async def async_remove_config_entry_device(
     camera or NVR on them. WiFi devices carry no site
     id, so they are allowed once no polled site serves that network any more.
     Mobility routers and workspaces are allowed once Mobility no longer
-    reports them. Everything else is refused:
+    reports them. InnerSpace devices and floor plans are allowed when the
+    entry set up without InnerSpace, because nothing can update them then.
+    Everything else is refused:
     devices of polled sites are live, and Protect and client devices are not
     site-scoped.
     """
@@ -1329,6 +1331,9 @@ async def async_remove_config_entry_device(
                 identifier, runtime_data.mobility_coordinator
             )
             or _is_stale_drive_identifier(identifier, runtime_data.drive_coordinator)
+            or _is_stale_innerspace_identifier(
+                identifier, runtime_data.innerspace_coordinator
+            )
         )
         for domain, identifier in device_entry.identifiers
     ):
@@ -1471,6 +1476,21 @@ def _is_stale_mobility_identifier(
         workspace_id = identifier.removeprefix(MOBILITY_WORKSPACE_PREFIX)
         return workspace_id not in data["workspaces"]
     return identifier.removeprefix(MOBILITY_DEVICE_PREFIX) not in data["devices"]
+
+
+def _is_stale_innerspace_identifier(
+    identifier: str, coordinator: UnifiInsightsInnerSpaceCoordinator | None
+) -> bool:
+    """
+    Return True for an InnerSpace device of an entry that has no InnerSpace.
+
+    InnerSpace devices (``innerspace_<record id>``) and floor plans
+    (``innerspace_floor_plan_<plan id>``) are created and updated only by the
+    entry's InnerSpace coordinator. An entry that set up without one can never
+    update them again. With a coordinator they stay: a record that the project
+    no longer places is not proof enough.
+    """
+    return identifier.startswith("innerspace_") and coordinator is None
 
 
 def _is_stale_drive_identifier(
