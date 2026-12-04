@@ -1164,6 +1164,39 @@ class UnifiInsightsDeviceCoordinator(UnifiInsightsBaseCoordinator):
         device_dict["hasTemperature"] = True
 
     @classmethod
+    def _merge_legacy_firmware_data(
+        cls,
+        device_dict: dict[str, Any],
+        legacy_devices_by_mac: dict[str, dict[str, Any]],
+    ) -> None:
+        """
+        Merge the version of a waiting firmware update into device data.
+
+        The v1 record only says that an update waits (``firmwareUpdatable``).
+        The legacy ``/stat/device`` record, already fetched every poll, names
+        the version in ``upgrade_to_firmware``. A target that the v1 record
+        already carries is kept. A legacy record that says the device is not
+        upgradable adds nothing.
+        """
+        mac_address = cls._normalize_mac(
+            device_dict.get("macAddress") or device_dict.get("mac")
+        )
+        if mac_address is None:
+            return
+
+        legacy_device = legacy_devices_by_mac.get(mac_address)
+        if legacy_device is None or legacy_device.get("upgradable") is False:
+            return
+
+        target = legacy_device.get("upgrade_to_firmware")
+        if (
+            isinstance(target, str)
+            and target.strip()
+            and not device_dict.get("upgradeToFirmware")
+        ):
+            device_dict["upgradeToFirmware"] = target.strip()
+
+    @classmethod
     def _merge_legacy_port_data(
         cls,
         device_dict: dict[str, Any],
@@ -1919,6 +1952,7 @@ class UnifiInsightsDeviceCoordinator(UnifiInsightsBaseCoordinator):
                     self._merge_legacy_temperature_data(device, legacy_devices_by_mac)
                     self._merge_legacy_port_data(device, legacy_devices_by_mac)
                     self._merge_legacy_outlet_data(device, legacy_devices_by_mac)
+                    self._merge_legacy_firmware_data(device, legacy_devices_by_mac)
                     # When legacy is primary, _legacy_device_to_v1_dict()
                     # already embeds the topology block directly.
                     self._merge_legacy_uplink_data(device, legacy_devices_by_mac)

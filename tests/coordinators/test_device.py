@@ -3068,6 +3068,26 @@ class TestUnifiDeviceCoordinator:
         assert device_data["temperatures"][0]["name"] == "CPU"
 
     @pytest.mark.asyncio
+    async def test_async_update_data_merges_legacy_firmware_target(
+        self, coordinator: UnifiInsightsDeviceCoordinator
+    ):
+        """The legacy target version of a waiting update reaches the device data."""
+        coordinator.network_client.devices.get_legacy_site_devices = AsyncMock(
+            return_value=[
+                {
+                    "mac": "AA:BB:CC:DD:EE:FF",
+                    "upgradable": True,
+                    "upgrade_to_firmware": "7.6.11.17555",
+                }
+            ]
+        )
+
+        result = await coordinator._async_update_data()
+
+        device_data = result["devices"]["default"]["device1"]
+        assert device_data["upgradeToFirmware"] == "7.6.11.17555"
+
+    @pytest.mark.asyncio
     async def test_async_update_data_merges_legacy_outlets(
         self, coordinator: UnifiInsightsDeviceCoordinator
     ):
@@ -4660,6 +4680,34 @@ class TestUnifiDeviceCoordinator:
         (device,) = result["devices"]["default"].values()
         assert device["wans"][0]["key"] == "wan"
         assert device["wans"][0]["connected"] is True
+
+    @pytest.mark.asyncio
+    async def test_legacy_primary_keeps_firmware_target_under_its_own_key(
+        self, coordinator: UnifiInsightsDeviceCoordinator
+    ):
+        """A legacy-primary record keeps its target version and gains no copy."""
+        coordinator.network_client.devices.get_all = AsyncMock(
+            side_effect=UniFiResponseError("Internal Server Error", status_code=500)
+        )
+        coordinator.network_client.devices.get_legacy_site_devices = AsyncMock(
+            return_value=[
+                {
+                    "_id": "60a1b2c3d4e5f67890123456",
+                    "mac": "AA:BB:CC:DD:EE:FF",
+                    "name": "Legacy Switch",
+                    "type": "usw",
+                    "up": True,
+                    "upgradable": True,
+                    "upgrade_to_firmware": "7.6.11.17555",
+                }
+            ]
+        )
+
+        result = await coordinator._async_update_data()
+
+        (device,) = result["devices"]["default"].values()
+        assert device["upgrade_to_firmware"] == "7.6.11.17555"
+        assert "upgradeToFirmware" not in device
 
     @pytest.mark.asyncio
     async def test_fetch_vpn_connections_without_legacy_site(

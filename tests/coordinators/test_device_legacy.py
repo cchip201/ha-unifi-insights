@@ -46,6 +46,61 @@ def mock_device_coordinator(hass: HomeAssistant) -> UnifiInsightsDeviceCoordinat
     return coordinator
 
 
+class TestMergeLegacyFirmwareData:
+    """Test _merge_legacy_firmware_data branches."""
+
+    MAC = "00:11:22:33:44:55"
+
+    def test_mac_address_none(self):
+        """Return early if MAC cannot be normalized."""
+        device_dict: dict[str, Any] = {"name": "No MAC"}
+        UnifiInsightsDeviceCoordinator._merge_legacy_firmware_data(
+            device_dict, {self.MAC: {"upgrade_to_firmware": "7.6.11.17555"}}
+        )
+        assert device_dict == {"name": "No MAC"}
+
+    def test_legacy_device_missing(self):
+        """Return early if no legacy record matches the device."""
+        device_dict: dict[str, Any] = {"mac": self.MAC}
+        UnifiInsightsDeviceCoordinator._merge_legacy_firmware_data(device_dict, {})
+        assert device_dict == {"mac": self.MAC}
+
+    def test_target_version_is_merged_and_stripped(self):
+        """The version a waiting update installs reaches the device record."""
+        device_dict: dict[str, Any] = {"mac": self.MAC, "firmwareUpdatable": True}
+        UnifiInsightsDeviceCoordinator._merge_legacy_firmware_data(
+            device_dict,
+            {self.MAC: {"upgradable": True, "upgrade_to_firmware": " 7.6.11.17555 "}},
+        )
+        assert device_dict["upgradeToFirmware"] == "7.6.11.17555"
+
+    def test_target_the_v1_record_carries_is_kept(self):
+        """A target already in the device record is not replaced."""
+        device_dict: dict[str, Any] = {"mac": self.MAC, "upgradeToFirmware": "7.6.1"}
+        UnifiInsightsDeviceCoordinator._merge_legacy_firmware_data(
+            device_dict, {self.MAC: {"upgrade_to_firmware": "7.6.11.17555"}}
+        )
+        assert device_dict["upgradeToFirmware"] == "7.6.1"
+
+    def test_not_upgradable_adds_nothing(self):
+        """A device the console says is current gets no target version."""
+        device_dict: dict[str, Any] = {"mac": self.MAC}
+        UnifiInsightsDeviceCoordinator._merge_legacy_firmware_data(
+            device_dict,
+            {self.MAC: {"upgradable": False, "upgrade_to_firmware": "7.6.11.17555"}},
+        )
+        assert "upgradeToFirmware" not in device_dict
+
+    @pytest.mark.parametrize("value", [None, "", "  ", 7])
+    def test_blank_or_non_text_target_is_ignored(self, value):
+        """A blank target names no version."""
+        device_dict: dict[str, Any] = {"mac": self.MAC}
+        UnifiInsightsDeviceCoordinator._merge_legacy_firmware_data(
+            device_dict, {self.MAC: {"upgrade_to_firmware": value}}
+        )
+        assert "upgradeToFirmware" not in device_dict
+
+
 class TestMergeLegacyTemperatureData:
     """Test _merge_legacy_temperature_data branches."""
 
