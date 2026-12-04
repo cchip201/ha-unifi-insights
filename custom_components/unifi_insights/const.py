@@ -2,7 +2,10 @@
 """Constants for the UniFi Insights integration."""
 
 from datetime import timedelta
-from typing import Final
+from typing import TYPE_CHECKING, Any, Final
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 DOMAIN = "unifi_insights"
 
@@ -147,6 +150,26 @@ SCAN_INTERVAL_DEVICE = timedelta(seconds=30)
 # offline console is not hammered once per statistics poll (#454).
 SCAN_INTERVAL_DEVICE_DETAILS = timedelta(minutes=5)
 DEVICE_DETAILS_CONCURRENCY: Final = 4
+# The device and Protect coordinators' poll, per config entry, in seconds. An
+# entry stores no interval until one is chosen in the options flow, and then the
+# coordinators poll at SCAN_INTERVAL_DEVICE and SCAN_INTERVAL_PROTECT.
+CONF_POLL_INTERVAL: Final = "poll_interval"
+MIN_POLL_INTERVAL: Final = 30
+MAX_POLL_INTERVAL: Final = 900
+
+
+def poll_interval(options: Mapping[str, Any] | None, default: timedelta) -> timedelta:
+    """Return an entry's poll: its option within bounds, else the default."""
+    raw = (options or {}).get(CONF_POLL_INTERVAL)
+    if raw is None or isinstance(raw, bool):
+        return default
+    try:
+        seconds = int(raw)
+    except TypeError, ValueError:
+        return default
+    return timedelta(seconds=max(MIN_POLL_INTERVAL, min(MAX_POLL_INTERVAL, seconds)))
+
+
 # Config coordinator - slow updates for sites, WiFi config (5 minutes)
 SCAN_INTERVAL_CONFIG = timedelta(minutes=5)
 SCAN_INTERVAL_INNERSPACE = timedelta(minutes=5)

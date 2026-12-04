@@ -24,7 +24,7 @@ from unifi_official_api import (
 )
 
 from custom_components.unifi_insights.console_identity import async_get_device_entry
-from custom_components.unifi_insights.const import DOMAIN
+from custom_components.unifi_insights.const import DOMAIN, poll_interval
 from custom_components.unifi_insights.probe import is_malformed_response
 
 if TYPE_CHECKING:
@@ -36,6 +36,15 @@ if TYPE_CHECKING:
     from unifi_official_api.protect import UniFiProtectClient
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def entry_poll_interval(entry: ConfigEntry, default: timedelta) -> timedelta:
+    """
+    Return how often this entry's device and Protect coordinators poll.
+
+    The entry's ``poll_interval`` option when one is set, else ``default``.
+    """
+    return poll_interval(entry.options, default)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

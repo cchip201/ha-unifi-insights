@@ -64,7 +64,12 @@ from custom_components.unifi_insights.topology import (
     normalize_mac,
 )
 
-from .base import CommandFailure, UnifiInsightsBaseCoordinator, async_execute_command
+from .base import (
+    CommandFailure,
+    UnifiInsightsBaseCoordinator,
+    async_execute_command,
+    entry_poll_interval,
+)
 from .device_inventory import (
     LEGACY_UNVERIFIED,
     LegacyMacs,
@@ -885,7 +890,7 @@ class UnifiInsightsDeviceCoordinator(UnifiInsightsBaseCoordinator):
             protect_client=protect_client,
             entry=entry,
             name="device",
-            update_interval=SCAN_INTERVAL_DEVICE,
+            update_interval=entry_poll_interval(entry, SCAN_INTERVAL_DEVICE),
         )
         self.config_coordinator = config_coordinator
         # Track sites operating on legacy fallback to avoid spamming the log

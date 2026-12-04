@@ -21,6 +21,9 @@ from homeassistant.data_entry_flow import AbortFlow
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
@@ -75,6 +78,7 @@ from .const import (
     CONF_CONSOLE_ID,
     CONF_CONSOLE_NAME,
     CONF_GROUP_DEVICES_BY_UPLINK,
+    CONF_POLL_INTERVAL,
     CONF_SITE_IDS,
     CONF_TRACK_CLIENTS,
     CONF_TRACK_SUBSCRIBERS,
@@ -93,6 +97,8 @@ from .const import (
     DEFAULT_TRACK_CLIENTS,
     DEFAULT_TRACK_SUBSCRIBERS,
     DOMAIN,
+    MAX_POLL_INTERVAL,
+    MIN_POLL_INTERVAL,
 )
 from .data_transforms import (
     client_is_connected,
@@ -1585,6 +1591,13 @@ class UnifiInsightsOptionsFlow(OptionsFlow):
             elif not user_input.get(CONF_SITE_IDS):
                 # No selection means every site; don't store an empty filter.
                 options.pop(CONF_SITE_IDS, None)
+            # An empty poll interval means the default, so store nothing. The
+            # merge above would otherwise keep the value saved before. The
+            # selector returns a number; the options keep whole seconds.
+            if user_input.get(CONF_POLL_INTERVAL) is None:
+                options.pop(CONF_POLL_INTERVAL, None)
+            else:
+                options[CONF_POLL_INTERVAL] = int(user_input[CONF_POLL_INTERVAL])
             # A form shown without the selector says nothing about the filter,
             # so the merge above keeps whatever is saved now -- possibly by
             # another options flow saved while this form was open.
@@ -1634,6 +1647,18 @@ class UnifiInsightsOptionsFlow(OptionsFlow):
                     CONF_GROUP_DEVICES_BY_UPLINK, DEFAULT_GROUP_DEVICES_BY_UPLINK
                 ),
             ): bool,
+            # Suggested value, not a default: a default would be re-applied
+            # when the field is submitted empty, so the interval could never
+            # be cleared.
+            vol.Optional(CONF_POLL_INTERVAL): NumberSelector(
+                NumberSelectorConfig(
+                    min=MIN_POLL_INTERVAL,
+                    max=MAX_POLL_INTERVAL,
+                    step=1,
+                    unit_of_measurement="s",
+                    mode=NumberSelectorMode.BOX,
+                )
+            ),
         }
         if self._access_webhook_available():
             schema[
@@ -1681,14 +1706,19 @@ class UnifiInsightsOptionsFlow(OptionsFlow):
                 )
             )
 
+        suggested: dict[str, Any] = {
+            CONF_SITE_IDS: current_site_ids,
+            CONF_TRACKED_CLIENTS: current_tracked_clients,
+        }
+        if CONF_POLL_INTERVAL in self.config_entry.options:
+            suggested[CONF_POLL_INTERVAL] = self.config_entry.options[
+                CONF_POLL_INTERVAL
+            ]
+
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(schema),
-                {
-                    CONF_SITE_IDS: current_site_ids,
-                    CONF_TRACKED_CLIENTS: current_tracked_clients,
-                },
+                vol.Schema(schema), suggested
             ),
         )
 
