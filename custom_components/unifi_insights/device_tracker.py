@@ -276,6 +276,33 @@ def _restored_name(
     return device.name_by_user or device.name
 
 
+def _uplink_identifiers(
+    device_registry: dr.DeviceRegistry, reg_entry: er.RegistryEntry
+) -> set[tuple[str, str]] | None:
+    """
+    Return the AP or switch device this tracker was last grouped under.
+
+    A client that is offline when the entry sets up has no uplink in the live
+    payload, so its tracker would move to a standalone ``client_<mac>`` device.
+    That device has no area, and it is left behind empty once the client
+    returns and the tracker regroups under its uplink at the next reload.
+    Returning the identifiers of the device the registry entry already points
+    at keeps the tracker where it was. The result is None when that device is
+    itself a ``client_`` placeholder, or no longer exists.
+    """
+    if not reg_entry.device_id:
+        return None
+    device = device_registry.async_get(reg_entry.device_id)
+    if device is None:
+        return None
+    identifiers = {
+        (domain, identifier)
+        for domain, identifier in device.identifiers
+        if domain == DOMAIN and not str(identifier).startswith("client_")
+    }
+    return identifiers or None
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: UnifiInsightsConfigEntry,
@@ -375,6 +402,7 @@ async def async_setup_entry(
     # `async_add_clients` adding a second entity with the same unique_id when a
     # retained client comes back.
     retained: list[UnifiClientTracker] = []
+    device_registry = dr.async_get(hass) if surviving else None
     for reg_entry in surviving:
         mac = _mac_from_unique_id(reg_entry.unique_id)
         retained.append(
@@ -385,6 +413,11 @@ async def async_setup_entry(
                 restored_name=_restored_name(hass, reg_entry, mac),
                 unique_id=reg_entry.unique_id,
                 track_types=track_types,
+                previous_device_identifiers=(
+                    _uplink_identifiers(device_registry, reg_entry)
+                    if device_registry
+                    else None
+                ),
             )
         )
         tracked.add(mac)
@@ -493,6 +526,7 @@ class UnifiClientTracker(
         unique_id: str | None = None,
         *,
         track_types: tuple[bool, bool] | None = None,
+        previous_device_identifiers: set[tuple[str, str]] | None = None,
     ) -> None:
         """
         Initialize the tracker.
@@ -504,6 +538,9 @@ class UnifiClientTracker(
         restoring legacy entries that could not be migrated due to collision.
         `track_types` is set for selected clients and applies until the first
         connected record of an enabled type.
+        `previous_device_identifiers` are the identifiers of the AP or switch
+        device the registry entry already sits under. A client that is offline
+        at setup stays there instead of getting a standalone client device.
         """
         super().__init__(coordinator)
         self._site_id = site_id
@@ -538,10 +575,11 @@ class UnifiClientTracker(
         # This groups client trackers under their uplink device for cleaner UI.
         # It is built once, from whatever data exists at construction time: a
         # client that is offline at setup has no uplink to group under, so it
-        # lands on the standalone-client device below and only settles under its
-        # uplink on the next reload after the client reconnects.
+        # lands on the standalone-client device below (unless its registry entry
+        # already sits under an AP or switch, which it keeps) and only settles
+        # under its uplink on the next reload after the client reconnects.
         uplink_device_id = get_field(client_data, "uplinkDeviceId", "uplink_device_id")
-        self._standalone = not uplink_device_id
+        self._standalone = not uplink_device_id and not previous_device_identifiers
         if uplink_device_id:
             # Grouped under the uplink AP/switch. That device is not this
             # client, so the entity carries the client's own name and
@@ -549,6 +587,13 @@ class UnifiClientTracker(
             self._device_info = DeviceInfo(
                 identifiers={(DOMAIN, f"{self._site_id}_{uplink_device_id}")},
             )
+            self._attr_name = display_name
+        elif previous_device_identifiers:
+            # Offline at setup, but the registry entry already sits under an AP
+            # or switch: stay there rather than minting a standalone client
+            # device (see `_uplink_identifiers`). The next connection regroups
+            # the tracker under the live uplink.
+            self._device_info = DeviceInfo(identifiers=set(previous_device_identifiers))
             self._attr_name = display_name
         else:
             # Fallback: a standalone device representing the client itself.

@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.components.device_tracker import SourceType
 from homeassistant.const import STATE_HOME, STATE_NOT_HOME
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 from unifi_official_api.exceptions import UniFiConnectionError
@@ -1837,6 +1838,145 @@ class TestRegistryReconciliation:
         await async_setup_entry(hass, entry, async_add_entities)
 
         async_add_entities.assert_not_called()
+
+
+class TestOfflineTrackerKeepsItsUplink:
+    """An offline client's tracker stays on the AP or switch it was last under.
+
+    A tracker whose client is offline at setup has no uplink in the live
+    payload. It stays on the AP or switch device its registry entry already
+    points at, instead of moving to a standalone ``client_<mac>`` device.
+    """
+
+    MAC: str = "aa:bb:cc:dd:ee:01"
+
+    @pytest.fixture
+    def mock_coordinator(self) -> MagicMock:
+        """Return a site that answered, with this client not connected."""
+        coordinator = MagicMock()
+        coordinator.data = {"clients": {"site1": {}}}
+        return coordinator
+
+    @staticmethod
+    def _entry(hass: HomeAssistant, coordinator: MagicMock) -> MockConfigEntry:
+        """Build a config entry wired to the coordinator."""
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            data={"connection_type": "remote", "console_id": "c", "api_key": "k"},
+            options={"track_wifi_clients": True, "track_wired_clients": True},
+            entry_id="uplink_keep_entry",
+        )
+        entry.add_to_hass(hass)
+        entry.runtime_data = MagicMock()
+        entry.runtime_data.mobility_coordinator = None
+        entry.runtime_data.coordinator = coordinator
+        return entry
+
+    @staticmethod
+    async def _tracker(
+        hass: HomeAssistant, entry: MockConfigEntry
+    ) -> UnifiClientTracker:
+        """Set the platform up and return the restored tracker."""
+        async_add_entities = MagicMock()
+        await async_setup_entry(hass, entry, async_add_entities)
+        entities = async_add_entities.call_args[0][0]
+        return next(e for e in entities if isinstance(e, UnifiClientTracker))
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("identifier", "stays_on_uplink"),
+        [
+            pytest.param("site1_ap1", True, id="last_under_an_access_point"),
+            pytest.param("client_aa:bb:cc:dd:ee:01", False, id="already_a_placeholder"),
+        ],
+    )
+    async def test_offline_tracker_stays_under_its_last_device(
+        self,
+        hass: HomeAssistant,
+        entity_registry: er.EntityRegistry,
+        device_registry: dr.DeviceRegistry,
+        mock_coordinator: MagicMock,
+        identifier: str,
+        *,
+        stays_on_uplink: bool,
+    ) -> None:
+        """The tracker keeps the AP device; a placeholder stays a placeholder."""
+        entry = self._entry(hass, mock_coordinator)
+        device = device_registry.async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={(DOMAIN, identifier)},
+            name="Hallway AP",
+        )
+        entity_registry.async_get_or_create(
+            "device_tracker",
+            DOMAIN,
+            f"{DOMAIN}_{self.MAC}",
+            config_entry=entry,
+            device_id=device.id,
+            suggested_object_id="client_aa_bb",
+        )
+
+        tracker = await self._tracker(hass, entry)
+
+        info = require_not_none(tracker.device_info)
+        if stays_on_uplink:
+            assert info["identifiers"] == {(DOMAIN, identifier)}
+            # The AP's own device is reused, not renamed after the client.
+            assert "name" not in info
+        else:
+            assert info["identifiers"] == {(DOMAIN, f"client_{self.MAC}")}
+
+    @pytest.mark.asyncio
+    async def test_no_device_on_record_falls_back_to_the_placeholder(
+        self,
+        hass: HomeAssistant,
+        entity_registry: er.EntityRegistry,
+        mock_coordinator: MagicMock,
+    ) -> None:
+        """A registry entry with no device keeps the standalone client device."""
+        entry = self._entry(hass, mock_coordinator)
+        entity_registry.async_get_or_create(
+            "device_tracker",
+            DOMAIN,
+            f"{DOMAIN}_{self.MAC}",
+            config_entry=entry,
+            suggested_object_id="client_aa_bb",
+        )
+
+        tracker = await self._tracker(hass, entry)
+
+        info = require_not_none(tracker.device_info)
+        assert info["identifiers"] == {(DOMAIN, f"client_{self.MAC}")}
+
+    @pytest.mark.asyncio
+    async def test_tracker_under_an_uplink_follows_a_client_rename(
+        self,
+        hass: HomeAssistant,
+        entity_registry: er.EntityRegistry,
+        device_registry: dr.DeviceRegistry,
+        mock_coordinator: MagicMock,
+    ) -> None:
+        """A tracker kept on its uplink carries the client name itself."""
+        entry = self._entry(hass, mock_coordinator)
+        device = device_registry.async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={(DOMAIN, "site1_ap1")},
+            name="Hallway AP",
+        )
+        entity_registry.async_get_or_create(
+            "device_tracker",
+            DOMAIN,
+            f"{DOMAIN}_{self.MAC}",
+            config_entry=entry,
+            device_id=device.id,
+            original_name="Kitchen Tablet",
+            suggested_object_id="client_aa_bb",
+        )
+
+        tracker = await self._tracker(hass, entry)
+
+        assert tracker._standalone is False
+        assert tracker.name == "Kitchen Tablet"
 
 
 class TestEntityPlatformRestoration:
