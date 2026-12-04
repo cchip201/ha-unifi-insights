@@ -660,6 +660,31 @@ def _device_entry(*identifiers: str) -> MagicMock:
     return device
 
 
+def _hold_an_entity(
+    hass: HomeAssistant, device: MagicMock, *, disabled: bool = False
+) -> MagicMock:
+    """Register the stub's device with one entity, as a live client device has.
+
+    A client device that holds no entity can be deleted, so a case about
+    another rule registers the device with an entity first.
+    """
+    config_entry = MockConfigEntry(domain=DOMAIN)
+    config_entry.add_to_hass(hass)
+    real = dr.async_get(hass).async_get_or_create(
+        config_entry_id=config_entry.entry_id, identifiers=set(device.identifiers)
+    )
+    device.id = real.id
+    er.async_get(hass).async_get_or_create(
+        "device_tracker",
+        DOMAIN,
+        f"tracker-{real.id}",
+        config_entry=config_entry,
+        device_id=real.id,
+        disabled_by=er.RegistryEntryDisabler.USER if disabled else None,
+    )
+    return device
+
+
 def _entry_with_sites(
     available: dict[str, str],
     polled: list[str],
@@ -704,11 +729,9 @@ async def test_remove_config_entry_device_only_for_deselected_sites(
 ) -> None:
     """Devices of a site dropped from the filter can be removed; nothing else (#128)."""
     entry = _entry_with_sites({"default": "Default", "site2": "Branch"}, ["default"])
+    device = _hold_an_entity(hass, _device_entry(*identifiers))
 
-    assert (
-        await async_remove_config_entry_device(hass, entry, _device_entry(*identifiers))
-        is expected
-    )
+    assert await async_remove_config_entry_device(hass, entry, device) is expected
 
 
 @pytest.mark.parametrize(
@@ -814,6 +837,8 @@ async def test_remove_config_entry_device_of_a_deleted_site(
         item if isinstance(item, tuple) else ("unifi_insights", item)
         for item in identifiers
     }
+    # An empty client device is removable by its own rule, so give it an entity.
+    device = _hold_an_entity(hass, device)
 
     assert await async_remove_config_entry_device(hass, entry, device) is expected
 
@@ -931,6 +956,47 @@ async def test_remove_config_entry_device_refuses_a_prefix_of_a_polled_site(
         await async_remove_config_entry_device(hass, entry, _device_entry("a_b_dev"))
         is False
     )
+
+
+async def test_remove_config_entry_device_for_empty_client_device(
+    hass: HomeAssistant,
+) -> None:
+    """A client device that holds no entity can be deleted."""
+    entry = _entry_with_sites({"default": "Default"}, ["default"])
+    placeholder = _device_entry("client_aa:bb:cc:dd:ee:01")
+    placeholder.id = "device-empty"
+
+    # The placeholder left behind once the client's tracker moved to its uplink.
+    assert await async_remove_config_entry_device(hass, entry, placeholder) is True
+
+    # The same kind of device while it holds the client's tracker, enabled or not.
+    enabled = _hold_an_entity(hass, _device_entry("client_aa:bb:cc:dd:ee:02"))
+    assert await async_remove_config_entry_device(hass, entry, enabled) is False
+    disabled = _hold_an_entity(
+        hass, _device_entry("client_aa:bb:cc:dd:ee:03"), disabled=True
+    )
+    assert await async_remove_config_entry_device(hass, entry, disabled) is False
+
+    # An empty device that is not a client device is not covered by this rule.
+    network = _device_entry("default_device-1")
+    network.id = "device-empty-network"
+    assert await async_remove_config_entry_device(hass, entry, network) is False
+
+    # A device that also carries a non-client identifier is not a placeholder.
+    merged = _device_entry("client_aa:bb:cc:dd:ee:04", "default_device-2")
+    merged.id = "device-empty-merged"
+    assert await async_remove_config_entry_device(hass, entry, merged) is False
+
+
+async def test_remove_config_entry_device_empty_client_device_needs_a_loaded_entry(
+    hass: HomeAssistant,
+) -> None:
+    """Without runtime data nothing is known, so an empty client device stays."""
+    entry = MagicMock(spec=["entry_id"])
+    placeholder = _device_entry("client_aa:bb:cc:dd:ee:01")
+    placeholder.id = "device-empty"
+
+    assert await async_remove_config_entry_device(hass, entry, placeholder) is False
 
 
 async def test_remove_config_entry_device_refused_when_not_loaded(

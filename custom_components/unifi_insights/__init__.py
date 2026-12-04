@@ -18,6 +18,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_API_KEY, CONF_HOST, CONF_VERIFY_SSL, Platform
 from homeassistant.core import CALLBACK_TYPE, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -1273,7 +1274,7 @@ async def async_unload_entry(
 
 
 async def async_remove_config_entry_device(
-    hass: HomeAssistant,  # noqa: ARG001
+    hass: HomeAssistant,
     entry: UnifiInsightsConfigEntry | CarrierFabricConfigEntry,
     device_entry: DeviceEntry,
 ) -> bool:
@@ -1287,13 +1288,20 @@ async def async_remove_config_entry_device(
     camera or NVR on them. WiFi devices carry no site
     id, so they are allowed once no polled site serves that network any more.
     Mobility routers and workspaces are allowed once Mobility no longer
-    reports them. Everything else is refused:
+    reports them. A client device that holds no entity is allowed too. A
+    client's tracker sits on the access point or switch the client is under,
+    and the client's own device is a placeholder that is left empty once the
+    client is back. Nothing reuses an empty one, and a tracker that needs a
+    client device again creates a new one. Everything else is refused:
     devices of polled sites are live, and Protect and client devices are not
     site-scoped.
     """
     runtime_data = getattr(entry, "runtime_data", None)
     if runtime_data is None:
         return False
+
+    if _is_empty_client_device(hass, device_entry):
+        return True
 
     if isinstance(runtime_data, CarrierFabricData):
         for domain, identifier in device_entry.identifiers:
@@ -1471,6 +1479,29 @@ def _is_stale_mobility_identifier(
         workspace_id = identifier.removeprefix(MOBILITY_WORKSPACE_PREFIX)
         return workspace_id not in data["workspaces"]
     return identifier.removeprefix(MOBILITY_DEVICE_PREFIX) not in data["devices"]
+
+
+def _is_empty_client_device(hass: HomeAssistant, device_entry: DeviceEntry) -> bool:
+    """
+    Return True for a client device that holds no entity.
+
+    Every identifier of this integration on the device must be a ``client_``
+    one, so a device that also stands for a Network device or an uplink is not
+    taken for a placeholder. A disabled entity counts: a device whose only
+    entity is disabled still holds it.
+    """
+    identifiers = [
+        identifier
+        for domain, identifier in device_entry.identifiers
+        if domain == DOMAIN
+    ]
+    if not identifiers or not all(
+        identifier.startswith("client_") for identifier in identifiers
+    ):
+        return False
+    return not er.async_entries_for_device(
+        er.async_get(hass), device_entry.id, include_disabled_entities=True
+    )
 
 
 def _is_stale_drive_identifier(
