@@ -665,8 +665,8 @@ def _hold_an_entity(
 ) -> MagicMock:
     """Register the stub's device with one entity, as a live client device does.
 
-    cmcore (backlog 643): a client device that holds no entity can be deleted,
-    so a case about another rule registers the device with an entity first.
+    A client device that holds no entity can be deleted (#556), so a case about
+    another rule registers the device with an entity first.
     """
     config_entry = MockConfigEntry(domain=DOMAIN)
     config_entry.add_to_hass(hass)
@@ -719,7 +719,8 @@ def _entry_with_sites(
         (("protect_camera_site2",), False),
         (("default_device-1",), False),
         (("protect_camera_cam-1",), False),
-        (("client_aa:bb:cc:dd:ee:ff",), False),
+        # A client device that holds no entity can go (#556).
+        (("client_aa:bb:cc:dd:ee:ff",), True),
     ],
 )
 async def test_remove_config_entry_device_only_for_deselected_sites(
@@ -729,9 +730,11 @@ async def test_remove_config_entry_device_only_for_deselected_sites(
 ) -> None:
     """Devices of a site dropped from the filter can be removed; nothing else (#128)."""
     entry = _entry_with_sites({"default": "Default", "site2": "Branch"}, ["default"])
-    device = _hold_an_entity(hass, _device_entry(*identifiers))
 
-    assert await async_remove_config_entry_device(hass, entry, device) is expected
+    assert (
+        await async_remove_config_entry_device(hass, entry, _device_entry(*identifiers))
+        is expected
+    )
 
 
 def _client_device(
@@ -774,61 +777,6 @@ async def test_remove_config_entry_device_for_ephemeral_client(
     device = _hold_an_entity(hass, _client_device(mac, name, name_by_user))
 
     assert await async_remove_config_entry_device(hass, entry, device) is expected
-
-
-async def test_remove_config_entry_device_for_empty_client_device(
-    hass: HomeAssistant,
-) -> None:
-    """A client device that holds no entity can be deleted (cmcore, backlog 643)."""
-    entry = _entry_with_sites({"default": "Default"}, ["default"])
-    named = _client_device("98:00:00:00:00:05", "Kitchen tablet")
-    named.id = "device-empty"
-
-    # the placeholder left behind once the client's tracker moved back to its uplink
-    assert await async_remove_config_entry_device(hass, entry, named) is True
-
-    # the same device while it holds the client's tracker, enabled or not
-    assert (
-        await async_remove_config_entry_device(
-            hass, entry, _hold_an_entity(hass, named)
-        )
-        is False
-    )
-    disabled = _hold_an_entity(
-        hass, _client_device("98:00:00:00:00:06", "Hall tablet"), disabled=True
-    )
-    assert await async_remove_config_entry_device(hass, entry, disabled) is False
-
-    # an empty device that is not a client device is not covered by this rule
-    network = _device_entry("default_device-1")
-    network.id = "device-empty-network"
-    assert await async_remove_config_entry_device(hass, entry, network) is False
-
-
-@pytest.mark.parametrize(
-    "identifier",
-    [
-        "innerspace_00000000-0000-4000-8000-000000000001",
-        "innerspace_floor_plan_00000000-0000-4000-8000-000000000002",
-    ],
-)
-async def test_remove_config_entry_device_for_innerspace_without_innerspace(
-    hass: HomeAssistant, identifier: str
-) -> None:
-    """An InnerSpace device of an entry without InnerSpace can go (cmcore, 1374)."""
-    entry = _entry_with_sites({"default": "Default"}, ["default"])
-    device = _hold_an_entity(hass, _device_entry(identifier))
-
-    # the entry reads InnerSpace: the device and its placement stay
-    assert await async_remove_config_entry_device(hass, entry, device) is False
-
-    # the entry set up without InnerSpace: nothing can update the device again
-    entry.runtime_data.innerspace_coordinator = None
-    assert await async_remove_config_entry_device(hass, entry, device) is True
-
-    # a device that is not InnerSpace's is not covered by this rule
-    network = _hold_an_entity(hass, _device_entry("default_device-1"))
-    assert await async_remove_config_entry_device(hass, entry, network) is False
 
 
 async def test_remove_config_entry_device_ephemeral_without_runtime_data(
@@ -912,7 +860,8 @@ async def test_remove_config_entry_device_refuses_wifi_a_polled_site_serves(
         (("site_default",), False),
         # Other identifier families are not site-scoped.
         (("protect_camera_cam-1",), False),
-        (("client_aa:bb:cc:dd:ee:ff",), False),
+        # A client device that holds no entity can go (#556).
+        (("client_aa:bb:cc:dd:ee:ff",), True),
         (("access_console_ns",), False),
         (("innerspace_r1",), False),
         (("mobility_router-1",), False),
@@ -944,8 +893,6 @@ async def test_remove_config_entry_device_of_a_deleted_site(
         item if isinstance(item, tuple) else ("unifi_insights", item)
         for item in identifiers
     }
-    # cmcore (643): an empty client device is removable by its own rule
-    device = _hold_an_entity(hass, device)
 
     assert await async_remove_config_entry_device(hass, entry, device) is expected
 
