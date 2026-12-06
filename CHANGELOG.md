@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2026.12.1-cmcore.1] - 2026-12-05
+
+### Changed
+
+- cmcore: merged upstream v2026.12.1 into the fork. Upstream now carries four of the fork's changes, so the fork's copies are dropped and upstream's code stands: no switch for a console-generated (Return) firewall policy (backlog 976, upstream #553), a restored tracker of an offline client stays on its AP or switch (the uplink half of backlog 643, #554), an InnerSpace device or floor plan can be deleted once it is no longer reported (backlog 1374, #555), a client device that holds no entity can be deleted (the empty-device half of backlog 643, #556). Upstream's stale-device check for a client device is the stricter of the two: every identifier of the device must be a client one.
+- cmcore (backlog 2508): upstream's Network firmware target (#557) and the fork's legacy merge are one function now. The fork keeps what upstream lacks: the legacy `upgradable` flag and the legacy `version` for a device whose v1 record reports none, and the Site Manager console, application and Protect device update entities. A target the v1 record carries is kept, and a legacy record that is not upgradable adds no target, as upstream has it.
+- cmcore (backlog 529): the fork still creates no entity for a randomized, unnamed client (device tracker, block switch and the per-client entities), and still lets the device of such a client be deleted.
+
+## [2026.12.1] - 2026-12-05
+
+### Added
+
+- Add read-only **UniFi Drive** (UNAS / UNAS Pro) monitoring on Local console entries via `X-API-Key` (currently **fixture-verified** against sanitized payload shapes; not yet verified against live UNAS hardware). Includes automatic probing with 3rd-fallback console identity, standalone 30-second Drive coordinator with isolated optional endpoints (`network-io`, `fan-control`), Drive hub telemetry/storage/network/fan sensors, per-pool and per-disk child Home Assistant devices with SMART/capacity sensors and stale-device cleanup (only when the console lists the remaining pools or disks; an empty or null list never deletes devices), a bounded background re-check that adds Drive in place (no entry reload) once it finishes starting after setup, non-persistent Repair alerts for failing disks and degraded/failed pools using safe bay/pool labels only, and a three-layer redacted `drive` diagnostics section. [#546](https://github.com/tinkerologie/ha-unifi-insights/issues/546) [#547](https://github.com/tinkerologie/ha-unifi-insights/issues/547) [#548](https://github.com/tinkerologie/ha-unifi-insights/issues/548) [#549](https://github.com/tinkerologie/ha-unifi-insights/issues/549) [#550](https://github.com/tinkerologie/ha-unifi-insights/issues/550)
+
+### Changed
+
+- Stop asking Protect whether the global alarm manager is enabled for an NVR that uses an external alarm manager. Protect 7.4.112 moves every console to Global Automations, so this request always failed and its answer was not used. The last answer is dropped while the external alarm manager is in use, so the check runs again at once, and no stale answer shows a false **Disarmed** panel, if the NVR stops using it. The README now points Global Automations users at the **External arm profile** panels. [#559](https://github.com/tinkerologie/ha-unifi-insights/issues/559)
+
+### Fixed
+
+- Stop warning about every UniFi Protect HTTP 429 ("Error fetching fobs: UniFiRateLimitError(status=429)"). A rate-limited device family (fobs, link stations, alarm hubs, sirens, speakers) now keeps its devices and waits for Protect's `Retry-After` (60 seconds when none is sent, at most 15 minutes) before it is asked again. Isolated 429s log at debug; only three in a row warn, once, and the recovery is logged.
+- Create no switch for a console-generated "(Return)" firewall policy (`metadata.origin` of `DERIVED`), remove one that an earlier version created, and leave these policies out of the firewall rule audit. A derived policy follows its parent policy, and its id is name-based, so the id moves when any policy is deleted. A switch for it could then name and toggle a different policy. User-defined and system-defined policies are unchanged. [#553](https://github.com/tinkerologie/ha-unifi-insights/issues/553)
+- A client tracker that is set up while its client is offline now stays on the access point or switch device it was on, instead of moving to a new standalone client device with no area and leaving it behind when the client returns. A client that has never been under an uplink still gets its own device. [#554](https://github.com/tinkerologie/ha-unifi-insights/issues/554)
+- InnerSpace devices and floor plans can now be deleted once the entry has no InnerSpace, or once a successful InnerSpace refresh no longer reports them. They stay protected while InnerSpace still reports them or its last refresh failed. [#555](https://github.com/tinkerologie/ha-unifi-insights/issues/555)
+- A client's own device can now be deleted once it holds no entity. A device that still holds its tracker, enabled or disabled, is still refused. [#556](https://github.com/tinkerologie/ha-unifi-insights/issues/556)
+- The Network device firmware update entity now shows the version a waiting update installs, read from the classic device record, instead of `<installed>+update`. The placeholder stays only when the console names no target version. [#557](https://github.com/tinkerologie/ha-unifi-insights/issues/557)
+
 ## [2026.12.0-cmcore.1] - 2026-12-03
 
 ### Changed

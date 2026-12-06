@@ -1177,26 +1177,29 @@ class UnifiInsightsDeviceCoordinator(UnifiInsightsBaseCoordinator):
         """
         Merge the waiting-update fields of a legacy device into device data.
 
-        The v1 record only says whether an update waits (``firmwareUpdatable``).
-        The legacy ``/stat/device`` record, already fetched every poll, says it
-        too (``upgradable``) and names the version (``upgrade_to_firmware``), and
-        carries a ``version`` for a device the v1 record reports none for.
+        The v1 record only flags a waiting update (``firmwareUpdatable``). The
+        legacy ``/stat/device`` record, already fetched every poll, says it too
+        (``upgradable``, cmcore 2508) and names the version it installs
+        (``upgrade_to_firmware``, upstream #557 and cmcore 2508), and carries a
+        ``version`` for a device the v1 record reports none for (cmcore 2508).
+        A target the v1 record carries is kept, and a legacy record that is not
+        upgradable, or whose target is blank or not text, adds no target.
         """
-        mac_address = cls._normalize_mac(
-            device_dict.get("macAddress") or device_dict.get("mac")
-        )
-        if mac_address is None:
-            return
-
-        legacy_device = legacy_devices_by_mac.get(mac_address)
+        legacy_device = cls._legacy_device_for(device_dict, legacy_devices_by_mac)
         if legacy_device is None:
             return
 
-        if isinstance(upgradable := legacy_device.get("upgradable"), bool):
+        upgradable = legacy_device.get("upgradable")
+        if isinstance(upgradable, bool):
             device_dict["upgradable"] = upgradable
 
         target = legacy_device.get("upgrade_to_firmware")
-        if isinstance(target, str) and target.strip():
+        if (
+            upgradable is not False
+            and not device_dict.get("upgradeToFirmware")
+            and isinstance(target, str)
+            and target.strip()
+        ):
             device_dict["upgradeToFirmware"] = target.strip()
 
         version = legacy_device.get("version")
