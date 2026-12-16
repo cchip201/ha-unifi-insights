@@ -165,6 +165,56 @@ internet service provider.
 
 Use Network site for the administrative group.
 
+#### Active WAN
+
+The WAN that currently carries a gateway's primary upstream traffic. On a
+multi-WAN gateway, other WANs may stand by for failover or share load.
+
+Use WAN for any wide area network connection on a gateway.
+
+#### Active WAN link
+
+Whether the gateway's active uplink reports an active link (`uplink.up`),
+independent of the active WAN identifier and per-port WAN states. A drop and
+recovery on the same WAN toggles the active WAN link even when the active WAN
+identifier does not change.
+
+Use WAN physical link for an individual WAN port's physical cable state, and
+use WAN internet reachability for whether any WAN can reach the internet.
+
+#### WAN physical link
+
+Whether a WAN interface has an active physical connection, such as a plugged-in
+cable with link signal. A WAN can have a physical link without reaching the
+internet.
+
+Use WAN internet reachability for whether the WAN can reach the internet.
+
+#### WAN internet reachability
+
+Whether a WAN has both a physical link and working connectivity to the internet.
+A WAN whose physical link is down does not have internet reachability even if a
+cached status still reports it online.
+
+Use WAN physical link for the physical connection alone.
+
+#### Gateway ISP geolocation
+
+The internet service provider, organization, autonomous system number, city, and
+country that a gateway resolves locally for a WAN's public address.
+
+Use Site Manager for cloud-reported site ISP latency, packet loss, and provider
+metrics.
+
+#### Gateway speedtest
+
+A download, upload, and latency measurement run by a gateway against a test
+server. A gateway can run a whole-gateway speedtest or target a specific WAN,
+and a result belongs to a WAN only when the controller's own evidence identifies
+that WAN.
+
+Use Site Manager for cloud-reported site ISP metrics.
+
 #### Uplink
 
 A connection from a device to the network upstream of it.

@@ -3,8 +3,9 @@
 
 A cloud entry is polled through UniFi's remote connector, which answered HTTP 408
 (connector timeout) about 35 times an hour on the offsite console under the 30 s
-poll. Cloud entries now default to 120 s, local entries keep 30 s, and the options
-flow can set either.
+poll. Since upstream #558 (v2026.12.4) cloud entries default to 60 s with an adaptive
+back-off on HTTP 408 and 429, local entries keep 30 s, and the options flow can set
+either; the back-off then runs from the interval the entry is set to.
 """
 
 from __future__ import annotations
@@ -79,7 +80,7 @@ async def _coordinators(
 
 def test_defaults_follow_the_connection_type() -> None:
     assert poll_interval_seconds(CONNECTION_TYPE_LOCAL, {}) == 30
-    assert poll_interval_seconds(CONNECTION_TYPE_REMOTE, {}) == 120
+    assert poll_interval_seconds(CONNECTION_TYPE_REMOTE, {}) == 60
     # An entry from before connection types existed is local.
     assert poll_interval_seconds(None, None) == 30
 
@@ -92,9 +93,9 @@ def test_defaults_follow_the_connection_type() -> None:
         ("300", 300),
         (5, 30),
         (5000, 900),
-        ("soon", 120),
-        (True, 120),
-        (None, 120),
+        ("soon", 60),
+        (True, 60),
+        (None, 60),
     ],
 )
 def test_an_option_is_whole_seconds_within_bounds(value, expected) -> None:
@@ -104,15 +105,15 @@ def test_an_option_is_whole_seconds_within_bounds(value, expected) -> None:
     )
 
 
-async def test_a_cloud_entry_polls_devices_and_protect_every_two_minutes(
+async def test_a_cloud_entry_polls_devices_and_protect_every_minute(
     hass: HomeAssistant,
 ) -> None:
     device, protect = await _coordinators(hass, _entry(CONNECTION_TYPE_REMOTE))
     try:
-        assert device.update_interval == timedelta(seconds=120)
-        assert protect.update_interval == timedelta(seconds=120)
+        assert device.update_interval == timedelta(seconds=60)
+        assert protect.update_interval == timedelta(seconds=60)
         # The independent sensor reconcile timer must not undo the slower poll.
-        assert protect._sensor_reconcile_interval == timedelta(seconds=120)
+        assert protect._sensor_reconcile_interval == timedelta(seconds=60)
     finally:
         await protect.async_shutdown()
 
@@ -141,6 +142,32 @@ async def test_the_option_overrides_the_default(hass: HomeAssistant) -> None:
         await protect.async_shutdown()
 
 
+async def test_the_back_off_runs_from_the_cloud_default(hass: HomeAssistant) -> None:
+    device, protect = await _coordinators(hass, _entry(CONNECTION_TYPE_REMOTE))
+    try:
+        assert device._poll_backoff is not None
+        assert protect._poll_backoff is not None
+        assert device._poll_backoff.base_interval == timedelta(seconds=60)
+        assert protect._poll_backoff.base_interval == timedelta(seconds=60)
+    finally:
+        await protect.async_shutdown()
+
+
+async def test_the_back_off_runs_from_the_option_when_one_is_set(
+    hass: HomeAssistant,
+) -> None:
+    device, protect = await _coordinators(
+        hass, _entry(CONNECTION_TYPE_REMOTE, {CONF_POLL_INTERVAL: 240})
+    )
+    try:
+        assert device._poll_backoff is not None
+        assert protect._poll_backoff is not None
+        assert device._poll_backoff.base_interval == timedelta(seconds=240)
+        assert protect._poll_backoff.base_interval == timedelta(seconds=240)
+    finally:
+        await protect.async_shutdown()
+
+
 def _suggested(result, key: str):
     for marker in result["data_schema"].schema:
         if marker == key:
@@ -157,7 +184,7 @@ async def test_the_options_form_suggests_the_interval_in_force(
     result = await hass.config_entries.options.async_init(entry.entry_id)
 
     assert result["type"] == FlowResultType.FORM
-    assert _suggested(result, CONF_POLL_INTERVAL) == 120
+    assert _suggested(result, CONF_POLL_INTERVAL) == 60
 
 
 async def test_the_options_form_stores_whole_seconds(hass: HomeAssistant) -> None:
@@ -197,4 +224,4 @@ async def test_a_cleared_interval_returns_to_the_default(hass: HomeAssistant) ->
 
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert CONF_POLL_INTERVAL not in result["data"]
-    assert poll_interval_seconds(CONNECTION_TYPE_REMOTE, result["data"]) == 120
+    assert poll_interval_seconds(CONNECTION_TYPE_REMOTE, result["data"]) == 60
