@@ -107,7 +107,7 @@ FAMILIES: Final[tuple[Family, ...]] = (
 # and detection binary sensors are on from "start seen, end not yet seen", so
 # a lost "end" would otherwise keep them on forever; a stuck motion sensor in
 # a security system is worse than one that never fires. Five minutes is well
-# above the poll (30 s local, 120 s cloud by default - cmcore, backlog 663), so
+# above the poll (30 s local, 60 s cloud by default - cmcore, backlog 663), so
 # there is no false expiry from poll jitter, and above any real single motion
 # or ring event, yet short enough that a stuck sensor heals within minutes. It
 # is the same for every event type.
@@ -291,6 +291,9 @@ def pick_field(containers: list[dict[str, Any]], *keys: str) -> Any:
     return None
 
 
+_WHOLE_OBJECT_KEYS: Final = frozenset({"lcdMessage"})
+
+
 def deep_merge(
     old: Mapping[str, Any], new: Mapping[str, Any], *, into_lists: bool = False
 ) -> dict[str, Any]:
@@ -316,7 +319,11 @@ def deep_merge(
     merged = dict(old)
     for key, value in new.items():
         existing = merged.get(key)
-        if isinstance(value, dict) and isinstance(existing, dict):
+        if (
+            key not in _WHOLE_OBJECT_KEYS
+            and isinstance(value, dict)
+            and isinstance(existing, dict)
+        ):
             merged[key] = deep_merge(existing, value, into_lists=into_lists)
         elif into_lists and isinstance(value, dict) and isinstance(existing, list):
             merged[key] = [

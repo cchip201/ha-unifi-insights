@@ -147,8 +147,15 @@ INNERSPACE_DEVICE_PREFIX: Final = "innerspace_"
 INNERSPACE_FLOOR_PLAN_PREFIX: Final = "innerspace_floor_plan_"
 
 # Scan intervals for multi-coordinator architecture (Platinum compliance)
-# Device coordinator - fast updates for status, stats (30 seconds)
+# Device coordinator - fast updates (30s local, 60s remote)
 SCAN_INTERVAL_DEVICE = timedelta(seconds=30)
+SCAN_INTERVAL_DEVICE_REMOTE = timedelta(seconds=60)
+# Local-only gateway WAN traffic fast poll (5 seconds, #597)
+SCAN_INTERVAL_GATEWAY_WAN = timedelta(seconds=5)
+# Adaptive poll backoff for repeated HTTP 408 / timeout / HTTP 429 failures (#558)
+POLL_BACKOFF_FAILURE_THRESHOLD: Final = 2
+POLL_BACKOFF_RECOVERY_THRESHOLD: Final = 3
+POLL_BACKOFF_MAX_INTERVAL: Final = timedelta(seconds=300)
 # Access point radio settings (a per-device details call) change rarely, so
 # they are fetched far less often than the statistics they accompany. A failed
 # attempt waits the same interval before it retries, so rate limiting or an
@@ -218,14 +225,17 @@ ISP_WAN_TEXT: Final = {
     "ispAsn": "asn",
     "ispName": "name",
 }
-# cmcore (backlog 663): the device and Protect coordinators' poll, per config entry,
-# in seconds (options flow). A cloud entry is polled through UniFi's remote connector,
-# which answered HTTP 408 (connector timeout) about 35 times an hour on the offsite
-# console under the 30 s poll; cloud entries default to 120 s, local entries keep 30 s.
-# No option is stored until one is chosen.
+# cmcore (backlog 663, merged with upstream #558 at v2026.12.4): the device and Protect
+# coordinators' poll, per config entry, in seconds (options flow). The DEFAULT is
+# upstream's: 30 s for a local entry and 60 s for a cloud entry (upstream's
+# SCAN_INTERVAL_*_REMOTE; UniFi's remote connector answered HTTP 408 about 35 times an
+# hour on the offsite console under 30 s), and upstream's adaptive back-off on HTTP
+# 408/429 (coordinators/polling.py) runs on top of whatever interval is in force. The
+# option is the fork's: when one is chosen it replaces the default for that entry, and
+# the back-off then starts from it. No option is stored until one is chosen.
 CONF_POLL_INTERVAL: Final = "poll_interval"
-DEFAULT_POLL_INTERVAL_LOCAL: Final = 30
-DEFAULT_POLL_INTERVAL_REMOTE: Final = 120
+DEFAULT_POLL_INTERVAL_LOCAL: Final = int(SCAN_INTERVAL_DEVICE.total_seconds())
+DEFAULT_POLL_INTERVAL_REMOTE: Final = int(SCAN_INTERVAL_DEVICE_REMOTE.total_seconds())
 MIN_POLL_INTERVAL: Final = 30
 MAX_POLL_INTERVAL: Final = 900
 
@@ -249,17 +259,18 @@ def poll_interval_seconds(
     return max(MIN_POLL_INTERVAL, min(MAX_POLL_INTERVAL, seconds))
 
 
-# Protect coordinator - moderate updates for cameras, sensors (30 seconds)
-# Real-time updates via WebSocket when available
+# Protect coordinator - moderate updates (30s local, 60s remote)
+# Real-time updates via WebSocket; SCAN_INTERVAL_PROTECT stays 30s for siren guard
 SCAN_INTERVAL_PROTECT = timedelta(seconds=30)
+SCAN_INTERVAL_PROTECT_REMOTE = timedelta(seconds=60)
 
 # Consecutive missing polls threshold for stale device registry removal.
 # For Network, a device is removed on the 3rd consecutive eligible poll in which
 # it is absent. Protect keeps a missing device for 3 polls and removes it on the 4th.
 # Removal cannot be undone (areas, customizations and automations keyed on the
 # device go with it), while a single absence is ambiguous.
-# Three polls is about 90 seconds at the 30 s local poll, and about 6 minutes at
-# the 120 s cloud default (cmcore, backlog 663).
+# Three polls is about 90 seconds at the 30 s local poll, and about 3 minutes at
+# the 60 s cloud default (cmcore, backlog 663; upstream #558 set it to 60 s).
 MAX_CONSECUTIVE_MISSING_POLLS: Final = 3
 
 # The longest window the event timeline card can show. The Protect event store
@@ -342,6 +353,8 @@ ATTR_LIGHT_DARK: Final = "light_dark"
 SERVICE_SET_HDR_MODE: Final = "set_hdr_mode"
 SERVICE_SET_VIDEO_MODE: Final = "set_video_mode"
 SERVICE_SET_MIC_VOLUME: Final = "set_mic_volume"
+SERVICE_SET_LCD_MESSAGE: Final = "set_lcd_message"
+SERVICE_LIST_LCD_IMAGES: Final = "list_lcd_images"
 SERVICE_SET_LIGHT_MODE: Final = "set_light_mode"
 SERVICE_SET_LIGHT_LEVEL: Final = "set_light_level"
 SERVICE_PTZ_MOVE: Final = "ptz_move"
@@ -458,6 +471,7 @@ LIGHT_MODE_OFF: Final = "off"
 
 # UniFi Network Services
 SERVICE_POWER_CYCLE_PORT: Final = "power_cycle_port"
+SERVICE_RUN_SPEEDTEST: Final = "run_speedtest"
 SERVICE_AUTHORIZE_GUEST: Final = "authorize_guest"
 SERVICE_RECONNECT_CLIENT: Final = "reconnect_client"
 SERVICE_REMOVE_CLIENTS: Final = "remove_clients"
