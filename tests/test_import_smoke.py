@@ -196,7 +196,9 @@ _EXEMPT_PLATFORM_MODULES: frozenset[str] = frozenset(
 )
 _DEFAULT_NON_PLATFORM_LINE_CAP = 2000
 _LEGACY_LINE_CAPS: dict[str, int] = {
-    "coordinators/device.py": 3200,
+    # cmcore: upstream's file is 3197 lines at v2026.12.4 (cap 3200); the fork's
+    # patches (2508 legacy firmware merge, 663 poll option) add about 22 more.
+    "coordinators/device.py": 3250,
     "data_transforms.py": 2700,
     "coordinators/protect_events.py": 2150,
     "coordinators/protect.py": 2100,
