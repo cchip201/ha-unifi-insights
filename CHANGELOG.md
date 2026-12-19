@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump frontend `vite` from `8.4.1` to `8.4.2` and rebuild the bundled `topology-card.js` frontend asset.
+
+## [2026.12.5-cmcore.1] - 2026-12-18
+
+### Changed
+
+- Merged upstream v2026.12.5 into the fork, which carries the upstream fix for #605 (adaptive back-off tracked across overlapping Protect polls and gateway WAN reads ordered by a request sequence). The fork's own changes stand unchanged: no entity for a randomized, unnamed client, a MAC-keyed device re-keyed to the API id at setup, the per-entry poll interval option, the Site Manager ISP metric sensors and the legacy firmware merge
+- The device and Protect coordinators keep the fork's `entry_poll_interval` (an entry's `poll_interval` option, else upstream's 30 s local / 60 s cloud default) in place of upstream's `base_poll_interval`; upstream's back-off and the new Protect poll-cycle tracking run on top of it
+
+## [2026.12.5] - 2026-12-16
+
+### Fixed
+
+- Preserve adaptive backoff error tracking across overlapping Protect full-poll and sensor-reconcile refreshes (attaching outcomes to shared sensor-refresh tasks and preventing missed backoff or double-counted recovery), and order gateway WAN reads between `DeviceCoordinator` and `GatewayWanFastPoller` by a strictly increasing request sequence so neither an older full refresh nor a late-arriving fast poll can overwrite a newer WAN reading. [#605](https://github.com/tinkerologie/ha-unifi-insights/issues/605)
+
 ## [2026.12.4-cmcore.1] - 2026-12-15
 
 ### Changed
