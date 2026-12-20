@@ -7,9 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2026.12.6-cmcore.1] - 2026-12-19
+
 ### Changed
 
-- Bump frontend `vite` from `8.4.1` to `8.4.2` and rebuild the bundled `topology-card.js` frontend asset.
+- Merged upstream v2026.12.6 into the fork, which carries the upstream fix for #616 (a Protect console that refuses External arm profiles with an HTTP 4xx before it has ever answered is marked unsupported and logged once at INFO, instead of a warning and a retry on every poll), multi-WAN load-balancing sensors, the Optional devices option, essential and optional infrastructure devices in Site Health and Topology, and `unifi-official-api` 3.10.0. The fork's own changes stand unchanged: no entity for a randomized, unnamed client, a MAC-keyed device re-keyed to the API id at setup, the per-entry poll interval option, the Site Manager ISP metric sensors and the legacy firmware merge
+- The device and Protect coordinators keep the fork's `entry_poll_interval` in place of upstream's `base_poll_interval`; upstream's `protect_lcd` import and the 12.6 changes run on top of it. The options flow carries both the fork's `poll_interval` field and upstream's `optional_devices` field
+
+## [2026.12.6] - 2026-12-19
+
+### Added
+
+- Add read-only multi-WAN sensors on multi-WAN gateways: **Multi-WAN Mode** (`load_balancing`, `failover`, `single_wan`), and per WAN a **Load-Balancing Weight** (%), **Role** (`load_balanced`, `primary`, `backup`) and a diagnostic **Failover Priority**, read from the site's allowlisted WAN configuration. Weights show only in weighted mode when they add up to 100 percent; missing, contradictory or unsupported data reads as `unknown`, a transient read failure keeps the last values, and there is no write, routing or controller change. Existing WAN connection and Active WAN entities are unchanged. [#607](https://github.com/tinkerologie/ha-unifi-insights/issues/607)
+- Add **Welcome LED** and **Flood LED** switches on Protect cameras that report those flags (disabled by default, because Protect reports both flags on every camera and has no feature flag for the physical LEDs), a diagnostic **Doorbell Message Reset Timeout** sensor on the NVR (60000 ms reads as 60 s), and the response-only `unifi_insights.get_doorbell_settings` action returning one console's default message, timeout and saved custom messages and images. Each LED switch writes only its own `ledSettings` key and reconciles with the console's readback; the **Status Light** switch keeps its unique ID and now writes the same partial update. Diagnostics redact the doorbell defaults. The doorbell screen, brightness and greeting are not exposed because the public Protect API has no supported operation for them. [#609](https://github.com/tinkerologie/ha-unifi-insights/issues/609)
+- Add an **Optional devices** option that marks Network devices you expect to be offline at times (gateways are always essential): an offline optional device no longer degrades the **UniFi Site Health** card, which lists it in a neutral **Optional offline** tile, and the **UniFi Topology** card shows it neutrally as **Offline (optional)** with an **Availability: Optional** row in its details (essential devices, the default, keep their existing details panel). Open cards update on save without a reload, and entities, states, and registry rows do not change. [#610](https://github.com/tinkerologie/ha-unifi-insights/issues/610)
+
+### Changed
+
+- Bump `unifi-official-api` to 3.10.0 for the WAN load-balancing contract, typed NVR doorbell settings and camera LED settings with partial updates, and redacted request paths in logged error bodies. [#607](https://github.com/tinkerologie/ha-unifi-insights/issues/607), [#609](https://github.com/tinkerologie/ha-unifi-insights/issues/609)
+
+### Fixed
+
+- Stop retrying and warning about Protect **External arm profiles** on every poll when a console refuses them with an HTTP 4xx (other than 408 or 429) before it has ever answered: the refusal is now treated like a missing endpoint, logged once at INFO with its status and API error code, and checked again on the usual unsupported-resource schedule. A refusal after the console has answered still logs a warning and keeps the cached profiles. [#616](https://github.com/tinkerologie/ha-unifi-insights/issues/616)
+- Keep the **Connectivity** name on UniFi Mobility router connectivity sensors under Home Assistant 2027.1, which no longer names unnamed binary sensors after their device class, and build test config entries at the current entry version so config, reconfigure, reauth and options flow tests pass on the Home Assistant dev channel. [#615](https://github.com/tinkerologie/ha-unifi-insights/issues/615)
 
 ## [2026.12.5-cmcore.1] - 2026-12-18
 
@@ -23,6 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Preserve adaptive backoff error tracking across overlapping Protect full-poll and sensor-reconcile refreshes (attaching outcomes to shared sensor-refresh tasks and preventing missed backoff or double-counted recovery), and order gateway WAN reads between `DeviceCoordinator` and `GatewayWanFastPoller` by a strictly increasing request sequence so neither an older full refresh nor a late-arriving fast poll can overwrite a newer WAN reading. [#605](https://github.com/tinkerologie/ha-unifi-insights/issues/605)
+
+### Changed
+
+- Bump frontend `vite` from `8.4.1` to `8.4.2` and rebuild the bundled `topology-card.js` frontend asset.
 
 ## [2026.12.4-cmcore.1] - 2026-12-15
 

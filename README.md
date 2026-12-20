@@ -198,6 +198,7 @@ To change these settings, open **Settings** → **Devices & services** →
 | Sites                           | All     | Appears if the console lists sites and either condition applies. It lists more than one site, or the entry has a saved site filter. Select the sites to poll. Leave this field empty to poll all sites.                                                 |
 | Group devices by network uplink | Off     | Adds a **UniFi devices** sidebar panel for administrators. It lists each device under the switch, access point or gateway it is directly connected to. See [Grouped device panel](#grouped-device-panel). Not available for Carrier Fabric entries.     |
 | Poll interval (s)               | 30/60   | How often devices, clients and Protect are polled, 30-900 s. Cloud entries default to 60 s because UniFi's remote connector times out (HTTP 408) under faster polling, and back off further after repeated 408 or 429 answers; local entries default to 30 s. Clear the field to return to the default. |
+| Optional devices                | None    | Select Network devices that you expect to be offline at times. The dashboard cards then show their offline state neutrally. Appears when the console lists devices that are not gateways. See [Optional devices](#optional-devices).                    |
 
 The integration enables new client trackers. This also applies to Home
 Assistant 2026.11 and later, which disable network-scanner trackers by default.
@@ -247,6 +248,36 @@ Turning the option on or off does not reload the integration. It does not
 change device or entity IDs, names, areas, labels or automations, and it does
 not change Home Assistant's own device list. The panel stays in the sidebar
 while at least one loaded UniFi Insights entry has the option on.
+
+#### Optional devices
+
+Some devices are offline on purpose, for example an access point that you
+switch off at night. Select them in **Optional devices**. All other devices are
+essential.
+
+When an optional device is offline:
+
+- The **UniFi Site Health** card lists it in an **Optional offline** tile. The
+  health level does not change.
+- The **UniFi Topology** card shows it in a neutral color with the text
+  **Offline (optional)**.
+
+Some rules apply:
+
+- Gateways are always essential, so the list does not contain them.
+- An optional device in the **Unknown** state still counts as a device that
+  needs attention.
+- If more than one site has devices to choose from, the list shows the site
+  name before each device name.
+- If you remove a device from UniFi, the next save after the integration has
+  removed that device from Home Assistant also removes it from the option. A
+  device that is missing from only a poll or two keeps its choice. While a
+  site's devices are unavailable, or the site reports no devices at all, its
+  saved choices are kept.
+
+The option changes only the cards. Device status sensors, other entities, and
+automations work as before. Open cards update when you save, and the
+integration does not reload.
 
 ## UniFi Network
 
@@ -306,6 +337,9 @@ Use the UniFi app to install firmware.
 | WAN Status                                                   | Binary sensor  | Gateway online state (for the link state, use the WAN connection)                                                                                                                      |
 | _WAN name_ Connection                                        | Binary sensor  | Internet connection state of each WAN (DHCP, static or PPPoE)                                                                                                                          |
 | Active WAN                                                   | Sensor         | Active WAN on the gateway (`WAN1`, `WAN3`), with `display_name` and `match_source` attributes. Shows `unknown` when uplink data is missing or when load balancing mixes uplink fields. |
+| Multi-WAN Mode                                               | Sensor         | Multi-WAN gateways: `load_balancing`, `failover` or `single_wan` from the site's WAN configuration. Read-only; `unknown` when the controller omits or contradicts the fields.          |
+| _WAN name_ Load-Balancing Weight, _WAN name_ Role            | Sensor         | Multi-WAN gateways: weight (%) in weighted mode, only when the weights add up to 100; role `load_balanced`, `primary` or `backup`                                                      |
+| _WAN name_ Failover Priority                                 | Sensor         | Multi-WAN gateways, diagnostic, disabled by default                                                                                                                                    |
 | _Tunnel name_ Site-to-Site VPN                               | Binary sensor  | Connection state of each site-to-site VPN tunnel                                                                                                                                       |
 | WAN IP Address, WAN Uptime                                   | Sensor         | Gateway, disabled by default                                                                                                                                                           |
 | LED                                                          | Light          | Status LED on or off, brightness on some devices. Site default shows as unknown.                                                                                                       |
@@ -635,34 +669,36 @@ It records a warning. The guest network uses the time and limits from UniFi.
 
 ### Protect entities
 
-| Entity                                                                                                               | Type                  | Notes                                                                                                       |
-| -------------------------------------------------------------------------------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Camera                                                                                                               | Camera                | Live view, snapshots, RTSPS stream; Medium/Low are disabled by default                                      |
-| Motion Detection, Person Detection, Vehicle Detection, Animal Detection, Package Detection, Microphone               | Binary sensor         | Cameras (Microphone is read-only; skipped if the camera reports no mic)                                     |
-| Ring                                                                                                                 | Binary sensor         | Doorbells                                                                                                   |
-| Doorbell, Smart Detection, Door/Window, Digital input                                                                | Event                 | Doorbell rings, smart detections, sensor open/close and digital input events                                |
-| Status Light, High FPS Mode                                                                                          | Switch                | Camera settings                                                                                             |
-| HDR Mode, Video Mode, PTZ Preset                                                                                     | Select                | Camera settings                                                                                             |
-| Microphone Volume                                                                                                    | Number                | Camera microphone volume                                                                                    |
-| Start PTZ Patrol, Stop PTZ Patrol                                                                                    | Button                | PTZ cameras                                                                                                 |
-| Floodlight                                                                                                           | Light                 | On/off and brightness                                                                                       |
-| Brightness Level                                                                                                     | Number                | Floodlight brightness level                                                                                 |
-| Play                                                                                                                 | Button                | Raises an unsupported-operation error without a request                                                     |
-| Chime Volume, Repeat Times                                                                                           | Number                | Chime settings                                                                                              |
-| Ringtone                                                                                                             | Select                | Protect ringtone IDs already used by this console's chimes                                                  |
-| Liveview                                                                                                             | Select                | Live view shown on a viewer                                                                                 |
-| Temperature, Humidity, Light, Battery                                                                                | Sensor                | Protect sensors (°C, %, lux, %)                                                                             |
-| Motion Detection, Door/Window Status, Tamper Detection, Leak Detection, External Leak Detection, Mounted Incorrectly | Binary sensor         | Protect sensors                                                                                             |
-| Storage Used, Storage Total, Storage Available, Storage Used Percentage                                              | Sensor                | NVR storage (GB, %), when the console reports it                                                            |
-| Tamper Detection                                                                                                     | Binary sensor         | Alarm hubs, with the time and user name of the last tamper event                                            |
-| Thread Network                                                                                                       | Binary sensor         | On when a gateway's Thread network reports a problem                                                        |
-| Thread Role, Thread Joined Devices                                                                                   | Sensor                | Thread gateways, diagnostic                                                                                 |
-| Keypad Beep, Keypad Beep Volume, Arm Control                                                                         | Binary sensor, sensor | Keypad fobs, diagnostic, disabled by default                                                                |
-| Keypad Arm Indicator, Keypad Night Indicator, and their Interval and Brightness                                      | Binary sensor, sensor | Keypad fobs (Protect 7.4.112+), diagnostic, disabled by default                                             |
-| Siren (named after the device)                                                                                       | Siren                 | Protect sirens: sound for 5, 10, 20 or 30 seconds, with volume                                              |
-| Stop siren                                                                                                           | Button                | Protect speakers: stop an active siren (Protect 7.4.96+)                                                    |
-| Alarm                                                                                                                | Alarm control panel   | NVRs that report an arm mode: arm away and disarm with the selected arm profile                             |
-| External arm profile                                                                                                 | Alarm control panel   | Protect external arm profiles when external alarm manager is enabled (profile management stays in UniFi OS) |
+| Entity                                                                                                               | Type                  | Notes                                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Camera                                                                                                               | Camera                | Live view, snapshots, RTSPS stream; Medium/Low are disabled by default                                                                                                     |
+| Motion Detection, Person Detection, Vehicle Detection, Animal Detection, Package Detection, Microphone               | Binary sensor         | Cameras (Microphone is read-only; skipped if the camera reports no mic)                                                                                                    |
+| Ring                                                                                                                 | Binary sensor         | Doorbells                                                                                                                                                                  |
+| Doorbell, Smart Detection, Door/Window, Digital input                                                                | Event                 | Doorbell rings, smart detections, sensor open/close and digital input events                                                                                               |
+| Status Light, High FPS Mode                                                                                          | Switch                | Camera settings                                                                                                                                                            |
+| Welcome LED, Flood LED                                                                                               | Switch                | Camera LED settings, disabled by default (Protect reports both flags on every camera, with no flag for which cameras have the LEDs); each switch changes only its own flag |
+| Doorbell Message Reset Timeout                                                                                       | Sensor                | NVR, diagnostic: how long a temporary doorbell LCD message shows before the default returns                                                                                |
+| HDR Mode, Video Mode, PTZ Preset                                                                                     | Select                | Camera settings                                                                                                                                                            |
+| Microphone Volume                                                                                                    | Number                | Camera microphone volume                                                                                                                                                   |
+| Start PTZ Patrol, Stop PTZ Patrol                                                                                    | Button                | PTZ cameras                                                                                                                                                                |
+| Floodlight                                                                                                           | Light                 | On/off and brightness                                                                                                                                                      |
+| Brightness Level                                                                                                     | Number                | Floodlight brightness level                                                                                                                                                |
+| Play                                                                                                                 | Button                | Raises an unsupported-operation error without a request                                                                                                                    |
+| Chime Volume, Repeat Times                                                                                           | Number                | Chime settings                                                                                                                                                             |
+| Ringtone                                                                                                             | Select                | Protect ringtone IDs already used by this console's chimes                                                                                                                 |
+| Liveview                                                                                                             | Select                | Live view shown on a viewer                                                                                                                                                |
+| Temperature, Humidity, Light, Battery                                                                                | Sensor                | Protect sensors (°C, %, lux, %)                                                                                                                                            |
+| Motion Detection, Door/Window Status, Tamper Detection, Leak Detection, External Leak Detection, Mounted Incorrectly | Binary sensor         | Protect sensors                                                                                                                                                            |
+| Storage Used, Storage Total, Storage Available, Storage Used Percentage                                              | Sensor                | NVR storage (GB, %), when the console reports it                                                                                                                           |
+| Tamper Detection                                                                                                     | Binary sensor         | Alarm hubs, with the time and user name of the last tamper event                                                                                                           |
+| Thread Network                                                                                                       | Binary sensor         | On when a gateway's Thread network reports a problem                                                                                                                       |
+| Thread Role, Thread Joined Devices                                                                                   | Sensor                | Thread gateways, diagnostic                                                                                                                                                |
+| Keypad Beep, Keypad Beep Volume, Arm Control                                                                         | Binary sensor, sensor | Keypad fobs, diagnostic, disabled by default                                                                                                                               |
+| Keypad Arm Indicator, Keypad Night Indicator, and their Interval and Brightness                                      | Binary sensor, sensor | Keypad fobs (Protect 7.4.112+), diagnostic, disabled by default                                                                                                            |
+| Siren (named after the device)                                                                                       | Siren                 | Protect sirens: sound for 5, 10, 20 or 30 seconds, with volume                                                                                                             |
+| Stop siren                                                                                                           | Button                | Protect speakers: stop an active siren (Protect 7.4.96+)                                                                                                                   |
+| Alarm                                                                                                                | Alarm control panel   | NVRs that report an arm mode: arm away and disarm with the selected arm profile                                                                                            |
+| External arm profile                                                                                                 | Alarm control panel   | Protect external arm profiles when external alarm manager is enabled (profile management stays in UniFi OS)                                                                |
 
 > **Alarm panels and Global Automations.** Protect 7.4.112 and later move
 > every console to Global Automations, formerly the global alarm manager.
@@ -803,6 +839,31 @@ Verified LCD-capable Protect doorbells (`UVC G4 Doorbell`, `UVC G4 Doorbell Pro`
   8601 datetime or Unix milliseconds).
 - `unifi_insights.list_lcd_images`: response-only action listing available
   Protect animation assets on the targeted console.
+- `unifi_insights.get_doorbell_settings`: response-only action returning one
+  console's doorbell LCD defaults: `default_message_text`,
+  `default_message_reset_timeout_ms`, and the saved `custom_messages` and
+  `custom_images` (`sprite` and `preview` references), in console order. A
+  missing collection is `null` and an empty one is `[]`; a console whose NVR
+  reports no doorbell settings returns `available: false`. Pass `console_id`
+  when more than one Protect console is configured. The data is read from the
+  console's NVR and only returned to the caller: it is not stored in entity
+  attributes, and diagnostics redact it.
+
+```yaml
+- action: unifi_insights.get_doorbell_settings
+  data:
+    console_id: Home
+  response_variable: doorbell
+- action: unifi_insights.set_lcd_message
+  data:
+    entity_id: camera.front_doorbell
+    message_type: custom_message
+    text: "{{ doorbell.custom_messages[0] }}"
+```
+
+The doorbell's normal screen (heading, layout, logo, background), brightness
+and greeting are not exposed: the public Protect API has no supported read or
+write for them, so they stay out of Home Assistant until it does.
 
 Hardware notes (verified on `UVC G6 Pro Entry` firmware 5.6.25, Protect 7.4.114):
 `custom_message` (up to 40 ASCII characters) and both built-in presets render on
@@ -1372,6 +1433,9 @@ entry_id: 01JABCDEFGHJKMNPQRSTVWXYZ0
 site_id: 88f7af54-98f8-306a-a1c7-c9349722b1f6
 ```
 
+An **Optional offline** tile appears when an [optional device](#optional-devices)
+is offline. It names up to five devices.
+
 **UniFi Internet Activity**
 
 ```yaml
@@ -1429,6 +1493,9 @@ settings. If you have more than one site, select one in the card editor.
 - A gateway's WANs appear above it with their names and states.
   A disconnected WAN is dim. It shows **Disconnected** and a red dashed line.
   The WANs disappear when you hide their gateway.
+- An offline device is dim and shows **Offline** in the error color. An offline
+  [optional device](#optional-devices) shows **Offline (optional)** in a neutral
+  color. The details of an optional device show **Availability: Optional**.
 - Use the filters to hide WANs, gateways, switches, access points, clients,
   or other devices. Devices below a hidden device stay visible with a
   dashed line.

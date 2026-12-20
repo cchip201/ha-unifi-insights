@@ -90,6 +90,8 @@ pytestmark = pytest.mark.usefixtures("enable_custom_integrations")
 def _entry(hass, namespace: str | None = "console_a", entry_id="entry_a"):
     """Register a synthetic config entry with a canonical stored console identity."""
     entry = MockConfigEntry(
+        version=1,
+        minor_version=2,
         domain=DOMAIN,
         data={CONF_CONSOLE_ID: namespace, CONF_API_KEY: "synthetic_credential"},
         entry_id=entry_id,
@@ -421,7 +423,9 @@ async def test_missing_lookup_record_is_not_claimed():
         assert (
             async_migrate_site_entity(
                 MagicMock(),
-                MockConfigEntry(domain=DOMAIN, entry_id="entry"),
+                MockConfigEntry(
+                    version=1, minor_version=2, domain=DOMAIN, entry_id="entry"
+                ),
                 "sensor",
                 "console",
                 "site",
@@ -2004,6 +2008,8 @@ async def test_local_reconfigure_promotes_host_namespace_with_native_preservatio
     before_rows = [attr.asdict(row) for row in rows]
     other_namespace = discovered if outcome == "account_conflict" else "console_b"
     other = MockConfigEntry(
+        version=1,
+        minor_version=2,
         domain=DOMAIN,
         data={CONF_CONSOLE_ID: other_namespace, CONF_API_KEY: "other_credential"},
         entry_id="entry_b",
@@ -2314,6 +2320,7 @@ async def test_affected_entities_retain_registry_identities_after_setup(
             "state": "CONNECTED",
             "storage_used_bytes": 1024**3,
             "storage_total_bytes": 2 * 1024**3,
+            "doorbellSettings": {"defaultMessageResetTimeoutMs": 60000},
         },
     )
     entry.runtime_data = SimpleNamespace(
