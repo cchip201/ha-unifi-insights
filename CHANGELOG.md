@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2026.12.7-cmcore.1] - 2026-12-22
+
+### Changed
+
+- Merged upstream v2026.12.7 into the fork, which carries the upstream fix for #618 (a partial Protect `ledSettings` frame no longer resets the camera's other LED flags). The fork's own changes stand unchanged.
+
+## [2026.12.7] - 2026-12-21
+
+### Fixed
+
+- Keep the other Protect camera LED flags when a WebSocket update changes only one of them: a partial `ledSettings` update is now merged into the stored settings, so turning on the **Welcome LED** no longer leaves the **Flood LED** switch unknown (and the **Status Light** at its default) until the next full poll. The **Status Light** switch also no longer fails to set up when a camera reports `ledSettings` as `null`. [#618](https://github.com/tinkerologie/ha-unifi-insights/issues/618)
+
 ## [2026.12.6-cmcore.1] - 2026-12-19
 
 ### Changed
