@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2026.12.7-cmcore.2] - 2026-12-24
+
+### Changed
+
+- A poll that the console or the cloud connector answers with HTTP 408 or a 5xx (the console's API restarting or busy, as during its nightly jobs or an update) is now reported like a timeout: the entities go unavailable and Home Assistant logs one INFO line, instead of an ERROR. Other HTTP errors still log an ERROR.
+
 ## [2026.12.7-cmcore.1] - 2026-12-22
 
 ### Changed
