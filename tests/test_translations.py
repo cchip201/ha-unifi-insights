@@ -41,6 +41,7 @@ from custom_components.unifi_insights.sensor import (
     SECURITY_SENSOR_TYPES,
     SITE_INTERNET_ACTIVITY_SENSOR_TYPES,
     SITE_ISP_METRIC_SENSOR_TYPES,
+    SITE_MANAGER_ISP_SENSORS,
     STORAGE_SENSOR_TYPES,
     WORKSPACE_SENSORS,
 )
@@ -1519,13 +1520,13 @@ def test_console_access_denied_translation_parity() -> None:
 
 
 def test_wan_and_isp_packet_loss_sensors_keep_their_own_labels() -> None:
-    """The Site Manager WAN sensor reads "WAN packet loss", the per-site ISP metric "ISP packet loss".
-
-    Both descriptions use the unique key ``isp_packet_loss``; they once shared one translation key too, so the
-    later label overwrote the earlier and the WAN sensor was renamed "ISP packet loss" (backlog 2510.3, cmcore).
     """
-    from custom_components.unifi_insights.sensor import SITE_MANAGER_ISP_SENSORS
+    The WAN sensor reads "WAN packet loss", the ISP metric "ISP packet loss".
 
+    Both descriptions use the unique key ``isp_packet_loss``; they once shared one
+    translation key too, so the later label overwrote the earlier and the Site
+    Manager WAN sensor was renamed "ISP packet loss" (backlog 2510.3, cmcore).
+    """
     wan = {d.key: d for d in SITE_MANAGER_ISP_SENSORS}["isp_packet_loss"]
     isp = {d.key: d for d in SITE_ISP_METRIC_SENSOR_TYPES}["isp_packet_loss"]
     assert wan.translation_key != isp.translation_key
@@ -1540,7 +1541,7 @@ def test_wan_and_isp_packet_loss_sensors_keep_their_own_labels() -> None:
 
 @pytest.mark.parametrize("path", [_STRINGS_JSON, _EN_JSON, _ICONS_JSON])
 def test_json_files_have_no_duplicate_keys(path: Path) -> None:
-    """A duplicate key parses without error and silently keeps the last value (the 2510 label bug)."""
+    """A duplicate key parses and silently keeps the last value (the 2510 bug)."""
     duplicates: list[str] = []
 
     def reject(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

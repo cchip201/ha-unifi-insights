@@ -1242,8 +1242,7 @@ class TestAsyncSetupEntryWithClients:
         }
         added_entities: list = []
 
-        def add_entities(new_entities, **kwargs):
-            added_entities.extend(new_entities)
+        add_entities = EntityCollector(added_entities)
 
         await async_setup_entry(hass, mock_config_entry, add_entities)
 

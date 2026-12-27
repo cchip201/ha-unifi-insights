@@ -43,6 +43,7 @@ from custom_components.unifi_insights.update import (
     async_setup_entry,
 )
 from tests.fixtures.assertions import patch_attribute, require_mock, require_not_none
+from tests.fixtures.entities import EntityCollector
 from tests.fixtures.facade_data import (
     facade_data,
     set_availability,
@@ -876,7 +877,7 @@ class TestSiteManagerDiscovery:
     @staticmethod
     async def _add(hass: HomeAssistant, entry: MockConfigEntry) -> list[Any]:
         added: list[Any] = []
-        await async_setup_entry(hass, entry, added.extend)
+        await async_setup_entry(hass, entry, EntityCollector(added))
         return added
 
     @pytest.mark.asyncio
@@ -960,7 +961,7 @@ class TestSiteManagerDiscovery:
         """A repeated poll adds nothing twice; a new device is added once."""
         entry, coordinator = _remote_entry(hass, "01A", facade_data())
         added: list[Any] = []
-        await async_setup_entry(hass, entry, added.extend)
+        await async_setup_entry(hass, entry, EntityCollector(added))
         discover = coordinator.async_add_listener.call_args[0][0]
 
         coordinator.data = facade_data(site_manager=site_manager_snapshot())

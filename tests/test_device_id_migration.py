@@ -665,13 +665,16 @@ async def test_setup_entry_moves_the_registered_device(
     mock_config_entry.add_to_hass(hass)
     mock_network_client.sites.get_all.return_value = [{"id": SITE, "name": "Default"}]
     mock_network_client.devices.get_all.return_value = [
-        Device(
-            id=API_ID,
-            name="Switch",
-            model="US 8 60W",
-            macAddress=MAC.upper(),
-            state="ONLINE",
-            ipAddress="192.0.2.31",
+        # The console's wire keys: Device has no ipAddress field, it keeps it as extra.
+        Device.model_validate(
+            {
+                "id": API_ID,
+                "name": "Switch",
+                "model": "US 8 60W",
+                "macAddress": MAC.upper(),
+                "state": "ONLINE",
+                "ipAddress": "192.0.2.31",
+            }
         )
     ]
     dev_reg = dr.async_get(hass)
