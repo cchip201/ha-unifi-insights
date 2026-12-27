@@ -8,13 +8,12 @@ from unittest.mock import MagicMock
 
 import pytest
 from homeassistant.components.update import (
-    ATTR_INSTALLED_VERSION,
-    ATTR_LATEST_VERSION,
-    SERVICE_SKIP,
-    UpdateEntity,
+    DOMAIN as UPDATE_DOMAIN,
 )
 from homeassistant.components.update import (
-    DOMAIN as UPDATE_DOMAIN,
+    UpdateEntity,
+    UpdateEntityStateAttribute,
+    UpdateService,
 )
 from homeassistant.components.update import (
     async_setup as async_setup_update,
@@ -1208,8 +1207,13 @@ class TestHasUpdateAndRegisteredState:
 
         state = require_not_none(hass.states.get(entity.entity_id))
         assert state.state == STATE_ON
-        assert state.attributes[ATTR_INSTALLED_VERSION] == "7.5.15"
-        assert state.attributes[ATTR_LATEST_VERSION] == UPDATE_AVAILABLE
+        assert (
+            state.attributes[UpdateEntityStateAttribute.INSTALLED_VERSION] == "7.5.15"
+        )
+        assert (
+            state.attributes[UpdateEntityStateAttribute.LATEST_VERSION]
+            == UPDATE_AVAILABLE
+        )
 
     @pytest.mark.asyncio
     async def test_registered_state_off_when_not_updatable(
@@ -1230,8 +1234,10 @@ class TestHasUpdateAndRegisteredState:
 
         state = require_not_none(hass.states.get(entity.entity_id))
         assert state.state == STATE_OFF
-        assert state.attributes[ATTR_INSTALLED_VERSION] == "7.5.15"
-        assert state.attributes[ATTR_LATEST_VERSION] == "7.5.15"
+        assert (
+            state.attributes[UpdateEntityStateAttribute.INSTALLED_VERSION] == "7.5.15"
+        )
+        assert state.attributes[UpdateEntityStateAttribute.LATEST_VERSION] == "7.5.15"
 
     @pytest.mark.asyncio
     async def test_registered_state_on_with_real_target_version(
@@ -1253,8 +1259,10 @@ class TestHasUpdateAndRegisteredState:
 
         state = require_not_none(hass.states.get(entity.entity_id))
         assert state.state == STATE_ON
-        assert state.attributes[ATTR_INSTALLED_VERSION] == "7.5.15"
-        assert state.attributes[ATTR_LATEST_VERSION] == "7.6.11"
+        assert (
+            state.attributes[UpdateEntityStateAttribute.INSTALLED_VERSION] == "7.5.15"
+        )
+        assert state.attributes[UpdateEntityStateAttribute.LATEST_VERSION] == "7.6.11"
 
     @pytest.mark.asyncio
     async def test_registered_state_unknown_when_installed_version_missing(
@@ -1274,9 +1282,9 @@ class TestHasUpdateAndRegisteredState:
 
         state = require_not_none(hass.states.get(entity.entity_id))
         assert state.state == STATE_UNKNOWN
-        assert state.attributes[ATTR_INSTALLED_VERSION] is None
+        assert state.attributes[UpdateEntityStateAttribute.INSTALLED_VERSION] is None
         # cmcore (2508): no installed version, no latest version to name.
-        assert state.attributes[ATTR_LATEST_VERSION] is None
+        assert state.attributes[UpdateEntityStateAttribute.LATEST_VERSION] is None
 
     @pytest.mark.asyncio
     async def test_registered_state_refresh_transition_on_to_off(
@@ -1314,8 +1322,10 @@ class TestHasUpdateAndRegisteredState:
 
         state = require_not_none(hass.states.get(entity.entity_id))
         assert state.state == STATE_OFF
-        assert state.attributes[ATTR_INSTALLED_VERSION] == "7.6.11"
-        assert state.attributes[ATTR_LATEST_VERSION] == "7.6.11"
+        assert (
+            state.attributes[UpdateEntityStateAttribute.INSTALLED_VERSION] == "7.6.11"
+        )
+        assert state.attributes[UpdateEntityStateAttribute.LATEST_VERSION] == "7.6.11"
 
     @pytest.mark.asyncio
     async def test_registered_state_skip_holds_until_the_console_names_a_target(
@@ -1345,7 +1355,7 @@ class TestHasUpdateAndRegisteredState:
 
         await hass.services.async_call(
             UPDATE_DOMAIN,
-            SERVICE_SKIP,
+            UpdateService.SKIP,
             {ATTR_ENTITY_ID: entity.entity_id},
             blocking=True,
         )
@@ -1370,8 +1380,13 @@ class TestHasUpdateAndRegisteredState:
 
         state = require_not_none(hass.states.get(entity.entity_id))
         assert state.state == STATE_OFF
-        assert state.attributes[ATTR_INSTALLED_VERSION] == "7.5.20"
-        assert state.attributes[ATTR_LATEST_VERSION] == UPDATE_AVAILABLE
+        assert (
+            state.attributes[UpdateEntityStateAttribute.INSTALLED_VERSION] == "7.5.20"
+        )
+        assert (
+            state.attributes[UpdateEntityStateAttribute.LATEST_VERSION]
+            == UPDATE_AVAILABLE
+        )
 
         coordinator.data = with_network_device(
             coordinator.data,
@@ -1392,4 +1407,4 @@ class TestHasUpdateAndRegisteredState:
 
         state = require_not_none(hass.states.get(entity.entity_id))
         assert state.state == STATE_ON
-        assert state.attributes[ATTR_LATEST_VERSION] == "7.6.11"
+        assert state.attributes[UpdateEntityStateAttribute.LATEST_VERSION] == "7.6.11"

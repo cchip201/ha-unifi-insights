@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2026.12.8-cmcore.1] - 2026-12-27
+
+### Changed
+
+- Merged upstream v2026.12.8 into the fork: all Network devices load on sites with more than 25 (`unifi-official-api` 3.10.2), a client whose uplink device is unknown gets its own client device instead of a nameless one (#638), Protect doorbell rings that arrive already ended are reported (#640), failed speedtest history entries are skipped (#632), and Home Assistant 2026.12.0 is now the minimum. The fork's own changes stand unchanged.
+- Upstream v2026.12.8 carries the fork's HTTP 408 and 5xx fix from 2026.12.7-cmcore.2 (#639), so the fork no longer differs from upstream there.
+
+## [2026.12.8] - 2026-12-27
+
+### Added
+
+- Document gateway speedtest entities (gateway-wide and multi-WAN per-WAN sensors, **Speedtest in progress** diagnostic binary sensor, and **Run speedtest** / **Run speedtest _WAN name_** diagnostic buttons), the `unifi_insights.run_speedtest` action, multi-WAN attribution and PPPoE/DHCP WAN-group continuity, and recurring (`time_pattern`) and startup Home Assistant automation recipes in `README.md`. [#631](https://github.com/tinkerologie/ha-unifi-insights/issues/631)
+
+### Changed
+
+- Bump `unifi-official-api[talkback]` from `3.10.1` to `3.10.2` so `DevicesEndpoint.get_all()` and all other Network Integration API list endpoints automatically paginate past the API's 25-item default limit. [#638](https://github.com/tinkerologie/ha-unifi-insights/issues/638)
+- Extract pure gateway speedtest transforms into `custom_components/unifi_insights/speedtest_transforms.py` (re-exported through `data_transforms.py` with zero breaking changes), add a linked git worktree virtual-environment fallback and `PYTHONPATH` guard in `script/.lib/python.sh`, add a README service-action parity test in `tests/test_import_smoke.py`, and remove redundant `ready_for_review` re-triggers from `.github/workflows/ci.yml` (keeping `CI Gate` `if: always()` intact for branch-protection safety). [#635](https://github.com/tinkerologie/ha-unifi-insights/issues/635)
+- Bump `unifi-official-api[talkback]` from `3.10.0` to `3.10.1` for numeric-string coercion on `SpeedtestResult` metrics and the `cmd: "speedtest"` targeted route-1 trigger payload on UniFi Network 11.1.61+ consoles. [#633](https://github.com/tinkerologie/ha-unifi-insights/issues/633)
+- Raise the minimum Home Assistant version in `hacs.json` to `2026.12.0`, add `"connectivity": ["cloud", "network"]` and remove empty discovery keys (`bluetooth`, `dhcp`, `usb`, `zeroconf`) in `manifest.json`, import `probatio` directly instead of `voluptuous` fallbacks, and align CI, local test, and Hassfest pins to Home Assistant `2026.12.3`. [#627](https://github.com/tinkerologie/ha-unifi-insights/issues/627)
+
+### Fixed
+
+- Load all adopted Network devices on sites with more than 25 devices (via `unifi-official-api==3.10.2`) and guard `UnifiClientReconnectButton`, `UnifiClientBlockSwitch`, and `UnifiClientTracker` with a shared known-uplink check so clients whose uplink Network device is absent fall back to a standalone client device instead of creating nameless Home Assistant devices titled after the config entry (and offline restored trackers ignore nameless stub devices). [#638](https://github.com/tinkerologie/ha-unifi-insights/issues/638)
+- Fire Protect doorbell `doorbell_ring` events and activate the `camera_doorbell_ring` binary sensor even when Protect 7.4.119+ delivers the initial `ring` WebSocket frame with `end` already populated: seed `_last_ring_start` on initialization so reloads do not replay old presses, compute a clock-skew-safe bounded ring deadline in `protect_events.py`, and schedule an automatic point-in-time turn-off timer on `UnifiProtectDoorbellBinarySensor`. [#640](https://github.com/tinkerologie/ha-unifi-insights/issues/640)
+- Report a poll that the console or the cloud connector answers with HTTP 408 or a 5xx status as unreachable, like a connection error or a timeout: Home Assistant now logs it once at INFO instead of logging `Error fetching ... data` at ERROR. Other HTTP statuses still log an ERROR, and the poll back-off on 408 and 429 is unchanged. [#558](https://github.com/tinkerologie/ha-unifi-insights/issues/558)
+- Skip failed v2 Gateway speedtest history entries with no positive metrics or zero download and upload throughput (`0/0/0`, `download=0, upload=0` with absent or residual latency, and metadata-only entries, including numeric strings) before monotonic per-WAN and Active WAN reconciliation so failed runs cannot overwrite valid prior speedtest readings, timestamps, or test-server metadata, or falsely complete speedtest watchers (preserving partial-zero runs, ping-only entries, and existing Classic API `speedtest-status`/`uplink` behavior). [#632](https://github.com/tinkerologie/ha-unifi-insights/issues/632)
+- Ensure Home Assistant 2027.1.x+ readiness: replace `self.hass.loop` in Protect talkback startup with `asyncio.get_running_loop()`, remove YAML-mode extra frontend JS URLs via `remove_extra_js_url` when the last config entry unloads, and update tests to use `ButtonService`, `UpdateEntityStateAttribute`, `UpdateService`, `homeassistant.helpers.typing.Undefined`, and `pytest_homeassistant.common.MockConfigEntry`. [#620](https://github.com/tinkerologie/ha-unifi-insights/issues/620), [#627](https://github.com/tinkerologie/ha-unifi-insights/issues/627)
+- Install `pytest-homeassistant[bluetooth]` across CI, `ha-next`, local test/bootstrap scripts, and `pyproject.toml` so `habluetooth` stays pinned to the version patched by `pytest-homeassistant`'s `mock_bluetooth_adapters` fixture instead of pulling `habluetooth` 10.0.0+.
+
 ## [2026.12.7-cmcore.2] - 2026-12-24
 
 ### Changed
