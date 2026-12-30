@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2026.12.9-cmcore.1] - 2026-12-29
+
+### Changed
+
+- Merged upstream v2026.12.9 into the fork: startup and refresh reads run in parallel under one per-entry limit (#642), and the Lovelace card and panel bundles are rebuilt. The fork's own changes stand unchanged; the per-entry poll interval still bounds the device details read in its new module.
+
+## [2026.12.9] - 2026-12-29
+
+### Changed
+
+- Upgrade the frontend Node.js version pin in `frontend/.nvmrc` (used by local development and CI) from Node.js 22 (Maintenance LTS, EOL April 2027) to Node.js 26 (Active LTS, supported through April 2029).
+- Bump frontend build, lint, and type-check dependencies (`vite` `8.4.2` → `8.4.6`, `typescript-eslint` `8.72.2` → `8.77.0`, and `@typescript/native` `7.0.2` → `7.1.2` to satisfy `typescript-eslint`'s peer range), resync `frontend/package-lock.json`, and rebuild the committed Lovelace card and device-groups panel bundles under `custom_components/unifi_insights/frontend/`.
+- Reduce integration startup and refresh latency by running startup application probes concurrently, overlapping initial coordinator refreshes with Config-first failure gating and Device publication/WAN-poller gating, parallelizing Config, Device, Protect, and Access reads under a bounded per-entry Network read semaphore, reusing probed startup payloads and cached Protect NVR host IDs, and batching frontend card bundle digests into a single executor call. [#642](https://github.com/tinkerologie/ha-unifi-insights/issues/642)
+
 ## [2026.12.8-cmcore.1] - 2026-12-27
 
 ### Changed

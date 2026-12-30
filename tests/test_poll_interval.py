@@ -10,9 +10,10 @@ either; the back-off then runs from the interval the entry is set to.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from typing import TYPE_CHECKING
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.const import CONF_API_KEY, CONF_HOST, CONF_VERIFY_SSL
@@ -30,6 +31,9 @@ from custom_components.unifi_insights.const import (
 from custom_components.unifi_insights.coordinators.base import entry_poll_interval
 from custom_components.unifi_insights.coordinators.device import (
     UnifiInsightsDeviceCoordinator,
+)
+from custom_components.unifi_insights.coordinators.device_fetch import (
+    async_fetch_device_details,
 )
 from custom_components.unifi_insights.coordinators.protect import (
     UnifiInsightsProtectCoordinator,
@@ -225,3 +229,48 @@ async def test_a_cleared_interval_returns_to_the_default(hass: HomeAssistant) ->
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert CONF_POLL_INTERVAL not in result["data"]
     assert poll_interval_seconds(CONNECTION_TYPE_REMOTE, result["data"]) == 60
+
+
+async def test_the_device_details_read_is_bounded_by_the_entry_interval(
+    hass: HomeAssistant,
+) -> None:
+    entry = _entry(CONNECTION_TYPE_LOCAL, {CONF_POLL_INTERVAL: 300})
+    device, protect = await _coordinators(hass, entry)
+    try:
+        with patch(
+            "custom_components.unifi_insights.coordinators.device."
+            "async_fetch_device_details",
+            new=AsyncMock(return_value=("d1", None, None)),
+        ) as fetch:
+            await device._fetch_device_details("s1", {"id": "d1"}, "v1")
+        assert fetch.await_args is not None
+        assert fetch.await_args.kwargs["details_timeout"] == timedelta(seconds=300)
+    finally:
+        await protect.async_shutdown()
+
+
+async def test_a_device_details_read_past_its_bound_is_marked_unavailable() -> None:
+    async def _never_answers(site_id: str, device_id: str) -> None:
+        await asyncio.sleep(5)
+
+    client = MagicMock()
+    client.devices.get = _never_answers
+
+    _, _, ports = await async_fetch_device_details(
+        network_client=client,
+        site_id="s1",
+        device={"id": "d1", "features": ["switching"]},
+        source="v1",
+        radio_details_by_site={},
+        port_details_by_site={},
+        aliases={},
+        last_attempts={},
+        details_semaphore=asyncio.Semaphore(1),
+        normalize_mac=lambda value: None,
+        model_to_dict=lambda model: {},
+        is_unsupported_response=lambda err: False,
+        monotonic=lambda: 100.0,
+        details_timeout=timedelta(milliseconds=10),
+    )
+
+    assert ports == {"reported": False, "available": False}
