@@ -231,6 +231,22 @@ describe("<uit-list-view>", () => {
     expect(names[1]!.title).toBe(long);
   });
 
+  it("lets a long name wrap between its words and keeps it whole", async () => {
+    const snapshot = fixtureSnapshot();
+    snapshot.nodes.find((n) => n.id === "dev:uuid-gw")!.name =
+      "USWFlexMiniLoungeDeskTV";
+    const el = await mount<UitListView>("uit-list-view", {
+      ...props(),
+      model: fixtureModel(
+        { kinds: new Set(NODE_KINDS.filter((k) => k !== "wan")) },
+        snapshot,
+      ),
+    });
+    const name = el.shadowRoot!.querySelector<HTMLElement>(".name")!;
+    expect(name.textContent).toBe("USWFlexMiniLoungeDeskTV");
+    expect(name.querySelectorAll("wbr")).toHaveLength(5);
+  });
+
   describe("context requests", () => {
     const contexts = (el: UitListView) => {
       const seen: CustomEvent[] = [];

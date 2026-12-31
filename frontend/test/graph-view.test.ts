@@ -105,6 +105,44 @@ describe("<uit-graph-view> rendering", () => {
     expect(gw.querySelector("text.label")!.textContent).toMatch(/…$/);
   });
 
+  it("shows a long name whole on two lines and moves what follows down", async () => {
+    const snapshot = fixtureSnapshot();
+    const core = snapshot.nodes.find((n) => n.id === "dev:uuid-core")!;
+    core.name = "USWFlexMiniLoungeDeskTV";
+    core.state = "offline";
+    const model = fixtureModel({}, snapshot);
+    const el = await graph({ model });
+    const node = byId(el, "dev:uuid-core");
+    const spans = [...node.querySelectorAll("text.label tspan")];
+    expect(spans.map((s) => s.textContent)).toEqual([
+      "USWFlexMini",
+      "LoungeDeskTV",
+    ]);
+    const [first, second] = spans.map((s) => Number(s.getAttribute("y")));
+    expect(second! - first!).toBe(14);
+    expect(
+      Number(node.querySelector("text.state-text")!.getAttribute("y")),
+    ).toBe(second! + 14);
+
+    // Only the links below the long name move their label down.
+    const layout = layoutModel(model, "comfortable", "vertical");
+    const offsets = [...el.shadowRoot!.querySelectorAll("text.link-label")].map(
+      (label) => {
+        const x = Number(label.getAttribute("x"));
+        const y = Number(label.getAttribute("y"));
+        for (const [childId, parentId] of model.parentOf) {
+          const a = layout.positions.get(parentId)!;
+          const b = layout.positions.get(childId)!;
+          if (x === (a.x + b.x) / 2 && Math.abs(y - (a.y + b.y) / 2) < 20)
+            return [parentId === "dev:uuid-core", y - (a.y + b.y) / 2];
+        }
+        return undefined;
+      },
+    );
+    expect(offsets).toContainEqual([true, 14]);
+    expect(offsets).toContainEqual([false, 0]);
+  });
+
   it.each([true, false])(
     "keeps group counts visible without duplicating labelled client totals (labels: %s)",
     async (showLabels) => {

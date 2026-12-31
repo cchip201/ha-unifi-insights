@@ -46,8 +46,8 @@ import { themeTokens } from "../styles";
 import {
   describeVisual,
   isOptionalVisual,
+  labelLines,
   linkLabel,
-  truncate,
   visualState,
   visualStateKey,
   visualTitle,
@@ -55,7 +55,9 @@ import {
 
 const RADIUS: Record<Density, number> = { comfortable: 22, compact: 16 };
 const EXIT_MS = 250;
-const LABEL_CHARS = 22;
+/** Characters per label line: what fits between two siblings at each density. */
+const LABEL_CHARS: Record<Density, number> = { comfortable: 18, compact: 13 };
+const LINE_HEIGHT = 14;
 
 /**
  * d3-zoom gesture filter. In dashboard grids a plain wheel scrolls the page
@@ -498,6 +500,12 @@ export class UitGraphView extends LitElement {
         ? `M${a.x},${a.y} C${a.x},${mid} ${b.x},${mid} ${b.x},${b.y}`
         : `M${a.x},${a.y} C${mid},${a.y} ${mid},${b.y} ${b.x},${b.y}`;
     const label = this.showLabels ? linkLabel(link.edge) : "";
+    // A two-line name above pushes the link's label down by the extra line.
+    const upper = this.model?.visuals.get(link.parentId);
+    const shift =
+      label && upper && this.orientation === "vertical"
+        ? (this.nameLines(upper).length - 1) * LINE_HEIGHT
+        : 0;
     const classes = [
       "link",
       link.edge?.medium ?? "unknown",
@@ -509,9 +517,16 @@ export class UitGraphView extends LitElement {
     ];
     return svg`<path class=${classes.join(" ")} d=${d}></path>${
       label
-        ? svg`<text class="link-label" x=${(a.x + b.x) / 2} y=${(a.y + b.y) / 2}>${label}</text>`
+        ? svg`<text class="link-label" x=${(a.x + b.x) / 2} y=${(a.y + b.y) / 2 + shift}>${label}</text>`
         : nothing
     }`;
+  }
+
+  private nameLines(visual: Visual): string[] {
+    return labelLines(
+      visualTitle(visual, this.localize!),
+      LABEL_CHARS[this.density],
+    );
   }
 
   /** One node: disc, glyph, status dot, label and state text. */
@@ -540,6 +555,7 @@ export class UitGraphView extends LitElement {
     ];
     const glyph = visual.type === "group" ? GROUP_ICON : iconFor(visual.node);
     const labelY = r + 16;
+    const lines = this.showLabels ? this.nameLines(visual) : [];
     return svg`<g
       class=${classes.join(" ")}
       data-id=${id}
@@ -567,10 +583,10 @@ export class UitGraphView extends LitElement {
       </svg>
       <circle class="status" cx=${r * 0.72} cy=${-r * 0.72} r=${Math.max(4, r * 0.24)}></circle>
       ${visual.type === "group" && (!this.showLabels || visual.id === ROOT_CLIENT_GROUP || visual.id === UNCONNECTED_GROUP) ? svg`<text class="badge" x=${r * 0.95} y=${r + 2}>${visual.counts.total}</text>` : nothing}
-      ${this.showLabels ? svg`<text class="label" y=${labelY}>${truncate(title, LABEL_CHARS)}</text>` : nothing}
+      ${this.showLabels ? svg`<text class="label" y=${labelY}>${lines.map((line, i) => svg`<tspan x="0" y=${labelY + i * LINE_HEIGHT}>${line}</tspan>`)}</text>` : nothing}
       ${
         state === "offline"
-          ? svg`<text class="state-text" y=${this.showLabels ? labelY + 14 : labelY}>${localize(visualStateKey(visual))}</text>`
+          ? svg`<text class="state-text" y=${labelY + lines.length * LINE_HEIGHT}>${localize(visualStateKey(visual))}</text>`
           : nothing
       }
     </g>`;

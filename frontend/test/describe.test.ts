@@ -5,6 +5,8 @@ import {
   formatSpeed,
   formatSpeedLong,
   linkLabel,
+  labelLines,
+  nameParts,
   truncate,
   visualStateKey,
   visualTitle,
@@ -42,6 +44,37 @@ it("labels links with port, speed and PoE", () => {
 it("truncates by characters with an ellipsis", () => {
   expect(truncate("short", 22)).toBe("short");
   expect(truncate("a".repeat(30), 22)).toBe(`${"a".repeat(21)}…`);
+});
+
+it("splits names where a new word starts", () => {
+  expect(nameParts("USWFlexMiniLoungeDeskTV")).toEqual([
+    "USW",
+    "Flex",
+    "Mini",
+    "Lounge",
+    "Desk",
+    "TV",
+  ]);
+  expect(nameParts("U6Enterprise spare-unit_2")).toEqual([
+    "U6",
+    "Enterprise ",
+    "spare-",
+    "unit_",
+    "2",
+  ]);
+});
+
+it.each([
+  ["Core 24", 18, ["Core 24"]],
+  ["USWFlexMiniLoungeDeskTV", 18, ["USWFlexMini", "LoungeDeskTV"]],
+  ["USWFlexMiniLoungeDeskTV", 13, ["USWFlexMini", "LoungeDeskTV"]],
+  // A space wins over a more even cut inside a word.
+  ["Rack USWFlexMini", 13, ["Rack", "USWFlexMini"]],
+  // No whole cut fits: fill the first line, shorten the second.
+  ["Lounge Desk Television Cabinet", 13, ["Lounge Desk", "Television C…"]],
+  ["x".repeat(30), 13, ["x".repeat(13), `${"x".repeat(12)}…`]],
+])("wraps %s at %i characters a line", (name, max, lines) => {
+  expect(labelLines(name, max)).toEqual(lines);
 });
 
 it("describes nodes and groups for screen readers", () => {

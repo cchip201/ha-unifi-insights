@@ -55,6 +55,51 @@ export function truncate(text: string, max: number): string {
   return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : text;
 }
 
+/** Where a new word starts: after a separator, or inside a CamelCase name. */
+const WORD_START =
+  /(?<=[\s_./-])(?=[^\s_./-])|(?<=\p{Ll})(?=\p{Lu})|(?<=[\p{Lu}\p{N}])(?=\p{Lu}\p{Ll})/u;
+const SEPARATOR_END = /[\s_./-]$/u;
+
+/** A name split where it may wrap; the parts joined are the name. */
+export function nameParts(text: string): string[] {
+  return text.split(WORD_START);
+}
+
+const size = (text: string): number => [...text].length;
+
+/**
+ * A name as at most two lines of `max` characters. It wraps between words,
+ * at a space or other separator if one fits, else as evenly as it can. Only
+ * what two lines cannot hold is cut, with an ellipsis.
+ */
+export function labelLines(text: string, max: number): string[] {
+  if (size(text) <= max) return [text];
+  const parts = nameParts(text);
+  const breaks = parts.slice(1).map((_, i) => {
+    const head = parts.slice(0, i + 1).join("");
+    const first = head.trimEnd();
+    const rest = text.slice(head.length).trim();
+    return {
+      first,
+      rest,
+      longest: Math.max(size(first), size(rest)),
+      inWord: SEPARATOR_END.test(head) ? 0 : 1,
+    };
+  });
+  const [best] = breaks
+    .filter((b) => b.longest <= max)
+    .sort((a, b) => a.inWord - b.inWord || a.longest - b.longest);
+  if (best) return [best.first, best.rest];
+  // Too long for two whole lines: fill the first and cut the second.
+  const fits = breaks.filter((b) => size(b.first) <= max).pop();
+  if (fits) return [fits.first, truncate(fits.rest, max)];
+  const chars = [...text];
+  return [
+    chars.slice(0, max).join(""),
+    truncate(chars.slice(max).join("").trim(), max),
+  ];
+}
+
 const trim = (n: number): string =>
   Number.isInteger(n) ? String(n) : n.toFixed(1);
 

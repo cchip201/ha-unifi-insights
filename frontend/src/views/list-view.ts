@@ -16,6 +16,7 @@ import { controlStyles, themeTokens } from "../styles";
 import {
   describeVisual,
   isOptionalVisual,
+  nameParts,
   visualState,
   visualStateKey,
   visualTitle,
@@ -224,7 +225,11 @@ export class UitListView extends LitElement {
       ${iconTemplate(
         visual.type === "group" ? GROUP_ICON : iconFor(visual.node),
       )}
-      <span class="name" title=${title}>${title}</span>
+      <span class="name" title=${title}
+        >${nameParts(title).map(
+          (part, i) => html`${i > 0 ? html`<wbr />` : nothing}${part}`,
+        )}</span
+      >
       ${visual.type === "group"
         ? html`<span class="count">${visual.counts.total}</span>`
         : html`<span class="dot" aria-hidden="true"></span>${state === "online"
@@ -363,13 +368,12 @@ export class UitListView extends LitElement {
       .chevron {
         width: 24px;
         display: inline-flex;
+        flex: none;
       }
       .name {
-        flex: 1;
+        flex: 1 1 auto;
         min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        overflow-wrap: anywhere;
       }
       .dot {
         width: 10px;
