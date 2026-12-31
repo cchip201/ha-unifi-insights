@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Merged upstream v2026.12.11 into the fork: port metrics and the network configuration are read once per refresh. The fork's own changes stand unchanged.
 
+### Fixed
+
+- Port rate sensors no longer read 0, and then about double, when the console has not refreshed its port counters between two polls. The last rates are kept for up to 75 seconds.
+- The topology card shows long names whole: on a second line in the graph, and wrapped in the list.
+
 ## [2026.12.11] - 2026-12-31
 
 ### Changed
