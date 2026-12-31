@@ -107,6 +107,11 @@ _LOGGER = logging.getLogger(__name__)
 WAKE_BROADCAST_TIMEOUT_SECONDS: Final = 5
 SPEEDTEST_POLL_INTERVAL_SECONDS: Final = 15.0
 SPEEDTEST_TIMEOUT_SECONDS: Final = 300.0
+# The console updates port byte counters on its own schedule, so a poll can find
+# every counter of a device as the previous poll did. The last rates are kept for
+# that long. At 30 s polls this covers two unchanged polls, at 60 s one, and at
+# 75 s or more none: an unchanged counter is then read as no traffic.
+PORT_COUNTER_HOLD_SECONDS: Final = SCAN_INTERVAL_DEVICE.total_seconds() * 2.5
 
 
 async def _async_sleep(seconds: float) -> None:
@@ -843,6 +848,8 @@ class UnifiInsightsDeviceCoordinator(UnifiInsightsBaseCoordinator):
         # Track previous port byte counts for rate computation
         # device_id -> (monotonic sample time, per-port byte counters)
         self._prev_port_bytes: dict[str, tuple[float, dict[int, dict[str, int]]]] = {}
+        # device_id -> the rates last computed from those samples
+        self._prev_port_rates: dict[str, dict[int, dict[str, float]]] = {}
         # Consecutive polls each device's statistics call has failed for, and
         # the devices whose stats were reused (not refetched) this refresh.
         self._stats_failures: dict[str, int] = {}
@@ -2011,12 +2018,21 @@ class UnifiInsightsDeviceCoordinator(UnifiInsightsBaseCoordinator):
         divide two polls' worth of bytes by one poll's elapsed time. Its
         reused stats keep the port_rates from the last real sample.
 
+        A freshly read record whose port counters all equal the previous
+        sample is treated the same way for ``PORT_COUNTER_HOLD_SECONDS``: the
+        sample and its rates are kept, so the next change is divided by the
+        whole time it took. After that the counters are taken at their word
+        and the rates read 0. A port that alone stays unchanged reads 0 at
+        once.
+
         The result is new maps: a record that gains ``port_rates`` is
         replaced by a copy, and no input map or record is written to.
         """
         now = time.monotonic()
         previous = self._prev_port_bytes
         current: dict[str, tuple[float, dict[int, dict[str, int]]]] = {}
+        previous_rates = self._prev_port_rates
+        current_rates: dict[str, dict[int, dict[str, float]]] = {}
         result: dict[str, dict[str, Any]] = {}
 
         for site_id, stats_dict in stats_by_site.items():
@@ -2028,11 +2044,26 @@ class UnifiInsightsDeviceCoordinator(UnifiInsightsBaseCoordinator):
                 if device_id in self._reused_stats:
                     if device_id in previous:
                         current[device_id] = previous[device_id]
+                    if device_id in previous_rates:
+                        current_rates[device_id] = previous_rates[device_id]
                     continue
 
                 curr_dev = stats.get("port_bytes")
                 if not isinstance(curr_dev, dict):
                     continue
+
+                if device_id in previous:
+                    sample_time, sample_bytes = previous[device_id]
+                    if (
+                        curr_dev == sample_bytes
+                        and now - sample_time < PORT_COUNTER_HOLD_SECONDS
+                    ):
+                        current[device_id] = previous[device_id]
+                        if device_id in previous_rates:
+                            held = previous_rates[device_id]
+                            current_rates[device_id] = held
+                            site_stats[device_id] = {**stats, "port_rates": held}
+                        continue
                 current[device_id] = (now, curr_dev)
 
                 if device_id not in previous:
@@ -2061,10 +2092,12 @@ class UnifiInsightsDeviceCoordinator(UnifiInsightsBaseCoordinator):
                     }
 
                 if port_rates:
+                    current_rates[device_id] = port_rates
                     site_stats[device_id] = {**stats, "port_rates": port_rates}
 
         # Update stored state for next poll
         self._prev_port_bytes = current
+        self._prev_port_rates = current_rates
         return result
 
     def retained_device_ids(self, site_id: str) -> frozenset[str]:

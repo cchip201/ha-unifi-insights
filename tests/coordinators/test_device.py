@@ -3742,6 +3742,154 @@ class TestUnifiDeviceCoordinator:
             await coordinator._async_update_data()
             assert rate() == 100.0  # 2000 bytes over 20 s, not 200
 
+    @staticmethod
+    def _serve_port_counters(
+        coordinator: UnifiInsightsDeviceCoordinator, ports: dict[int, int]
+    ) -> None:
+        """Answer port metrics from ``ports``: port index to byte counter."""
+
+        async def port_metrics(*_args: object, **_kwargs: object) -> MagicMock:
+            return MagicMock(
+                port_bytes={
+                    idx: MagicMock(rx_bytes=count, tx_bytes=count)
+                    for idx, count in ports.items()
+                },
+                poe_ports={},
+                poe_total_w=None,
+            )
+
+        coordinator.network_client.devices.get_port_metrics = AsyncMock(
+            side_effect=port_metrics
+        )
+        coordinator.data["devices"] = {}
+
+    @staticmethod
+    async def _poll_port_rates(
+        coordinator: UnifiInsightsDeviceCoordinator,
+        clock: dict[str, float],
+        after: float,
+    ) -> dict[int, float] | None:
+        """Refresh ``after`` seconds later and return the published RX rates."""
+        clock["now"] += after
+        await coordinator._async_update_data()
+        rates = coordinator.data["stats"]["default"]["device1"].get("port_rates")
+        if rates is None:
+            return None
+        return {idx: rate["rx_bytes_rate"] for idx, rate in rates.items()}
+
+    @pytest.mark.asyncio
+    async def test_port_rates_hold_while_counters_are_unchanged(
+        self, coordinator: UnifiInsightsDeviceCoordinator
+    ):
+        """A poll that finds every counter unchanged is not reported as 0."""
+        ports = {1: 0, 2: 0}
+        self._serve_port_counters(coordinator, ports)
+        clock = {"now": 1000.0}
+
+        with patch(
+            "custom_components.unifi_insights.coordinators.device.time.monotonic",
+            side_effect=lambda: clock["now"],
+        ):
+            await self._poll_port_rates(coordinator, clock, 0)
+            ports.update({1: 3000, 2: 300})
+            assert await self._poll_port_rates(coordinator, clock, 30) == {
+                1: 100.0,
+                2: 10.0,
+            }
+
+            # The console has not refreshed its counters since the last poll.
+            assert await self._poll_port_rates(coordinator, clock, 30) == {
+                1: 100.0,
+                2: 10.0,
+            }
+
+            # Two polls' worth of traffic arrives over two polls' worth of time.
+            ports.update({1: 9000, 2: 900})
+            assert await self._poll_port_rates(coordinator, clock, 30) == {
+                1: 100.0,
+                2: 10.0,
+            }
+
+    @pytest.mark.asyncio
+    async def test_port_rates_unchanged_second_poll_publishes_no_zero(
+        self, coordinator: UnifiInsightsDeviceCoordinator
+    ):
+        """With no earlier rate to keep, nothing is published, not 0."""
+        ports = {1: 0}
+        self._serve_port_counters(coordinator, ports)
+        clock = {"now": 1000.0}
+
+        with patch(
+            "custom_components.unifi_insights.coordinators.device.time.monotonic",
+            side_effect=lambda: clock["now"],
+        ):
+            await self._poll_port_rates(coordinator, clock, 0)
+            assert await self._poll_port_rates(coordinator, clock, 30) is None
+            ports[1] = 6000
+            assert await self._poll_port_rates(coordinator, clock, 30) == {1: 100.0}
+
+    @pytest.mark.asyncio
+    async def test_port_rates_of_an_idle_device_reach_zero(
+        self, coordinator: UnifiInsightsDeviceCoordinator
+    ):
+        """The last rate is kept for two 30 s polls; the third reads 0."""
+        ports = {1: 0}
+        self._serve_port_counters(coordinator, ports)
+        clock = {"now": 1000.0}
+
+        with patch(
+            "custom_components.unifi_insights.coordinators.device.time.monotonic",
+            side_effect=lambda: clock["now"],
+        ):
+            await self._poll_port_rates(coordinator, clock, 0)
+            ports[1] = 3000
+            assert await self._poll_port_rates(coordinator, clock, 30) == {1: 100.0}
+
+            assert await self._poll_port_rates(coordinator, clock, 30) == {1: 100.0}
+            assert await self._poll_port_rates(coordinator, clock, 30) == {1: 100.0}
+            assert await self._poll_port_rates(coordinator, clock, 30) == {1: 0.0}
+            assert await self._poll_port_rates(coordinator, clock, 30) == {1: 0.0}
+
+    @pytest.mark.asyncio
+    async def test_port_rates_are_not_held_at_a_long_poll_interval(
+        self, coordinator: UnifiInsightsDeviceCoordinator
+    ):
+        """Counters unchanged over minutes mean the device is idle."""
+        ports = {1: 0}
+        self._serve_port_counters(coordinator, ports)
+        clock = {"now": 1000.0}
+
+        with patch(
+            "custom_components.unifi_insights.coordinators.device.time.monotonic",
+            side_effect=lambda: clock["now"],
+        ):
+            await self._poll_port_rates(coordinator, clock, 0)
+            ports[1] = 30000
+            assert await self._poll_port_rates(coordinator, clock, 300) == {1: 100.0}
+            assert await self._poll_port_rates(coordinator, clock, 300) == {1: 0.0}
+
+    @pytest.mark.asyncio
+    async def test_port_rates_idle_port_on_a_busy_device_reads_zero(
+        self, coordinator: UnifiInsightsDeviceCoordinator
+    ):
+        """One quiet port is reported as 0 while the other ports still count."""
+        ports = {1: 0, 2: 0}
+        self._serve_port_counters(coordinator, ports)
+        clock = {"now": 1000.0}
+
+        with patch(
+            "custom_components.unifi_insights.coordinators.device.time.monotonic",
+            side_effect=lambda: clock["now"],
+        ):
+            await self._poll_port_rates(coordinator, clock, 0)
+            ports.update({1: 3000, 2: 300})
+            await self._poll_port_rates(coordinator, clock, 30)
+            ports[1] = 6000
+            assert await self._poll_port_rates(coordinator, clock, 30) == {
+                1: 100.0,
+                2: 0.0,
+            }
+
     @pytest.mark.asyncio
     async def test_site_forbidden_fails_refresh_without_reauth(
         self,
