@@ -2116,7 +2116,12 @@ class TestUnifiProtectCoordinator:
             await coordinator.async_refresh()
             assert outage_count() == int(poll >= MAX_CONSECUTIVE_EMPTY_FETCHES)
             if is_unreachable:
-                assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+                # asyncio's own slow-step warning is not a warning of the integration
+                assert not [
+                    r
+                    for r in caplog.records
+                    if r.levelno >= logging.WARNING and r.name != "asyncio"
+                ]
         require_mock(
             require_not_none(coordinator.protect_client).cameras.get_all_result
         ).side_effect = None
