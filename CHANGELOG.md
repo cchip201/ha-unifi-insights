@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2026.12.11-cmcore.1] - 2026-12-31
+
+### Changed
+
+- Merged upstream v2026.12.11 into the fork: port metrics and the network configuration are read once per refresh. The fork's own changes stand unchanged.
+
+## [2026.12.11] - 2026-12-31
+
+### Changed
+
+- Ask the console for less data on every refresh: port metrics now come from the site's device list that each device refresh already reads, and the VPN clients, site-to-site VPNs and WAN load-balancing configuration share one `rest/networkconf` read instead of three. A device that is missing from the site's list is still read on its own. [#651](https://github.com/tinkerologie/ha-unifi-insights/issues/651)
+
 ## [2026.12.10-cmcore.1] - 2026-12-30
 
 ### Changed
